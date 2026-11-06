@@ -161,3 +161,7 @@ npm start
 `./scripts/install-macos.sh` crea `/Applications/Xuper.app` (se busca como "Xuper").
 
 `XUPER_FFMPEG_PATH` permite indicar otro ffmpeg. Si falta ffmpeg, el Modo Fluido avisa y el modo Normal sigue funcionando.
+
+## Instaladores
+
+Al subir una etiqueta `v*` (por ejemplo `git tag v0.1.5 && git push --tags`) GitHub Actions compila el ZIP portable de Windows (con `Xuper Desktop.exe` y FFmpeg) y el `.dmg` de macOS (Apple Silicon) y los publica en Releases. También se puede lanzar a mano desde la pestaña Actions. El `.dmg` no está firmado: la primera vez, clic derecho → Abrir. En macOS hay que instalar FFmpeg con `brew install ffmpeg`.
