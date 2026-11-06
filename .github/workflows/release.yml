@@ -15,11 +15,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      - run: python scripts/build-windows.py
+      - run: |
+          python scripts/build-windows.py
+          cp ../dist/*.zip .
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: ../dist/*.zip
+          path: Xuper-Desktop-Windows11-x64-*.zip
 
   macos:
     runs-on: macos-latest
