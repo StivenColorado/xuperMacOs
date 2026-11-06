@@ -139,3 +139,7 @@ Para desarrollar con Electron, instala Node.js 22.12+ y ejecuta `npm ci` y `npm 
 ## macOS
 
 Requiere Node 22+ y FFmpeg (`brew install ffmpeg`). Ejecutar `npm ci && npm start`. El sistema se detecta solo; `XUPER_FFMPEG_PATH` permite indicar otro ffmpeg.
+
+## Instalar como app
+
+`./scripts/install-macos.sh` crea `/Applications/Xuper.app` (se busca como "Xuper").

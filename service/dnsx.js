@@ -326,9 +326,9 @@ function isCacheFlyIp(ip) {
 }
 
 function tlsName(hostname, hostHeader) {
+  if (isCacheFlyIp(hostname)) { return 'cachefly.net'; }
   var name = String(hostHeader || hostname || '').replace(/:\d+$/, '');
-  if (name && !isIpv4(name)) { return name; }
-  return isCacheFlyIp(hostname) ? 'cachefly.net' : '';
+  return name && !isIpv4(name) ? name : '';
 }
 
 /* ffmpegTlsArgs(url, hostHeader): FFmpeg options for an https portal URL.
