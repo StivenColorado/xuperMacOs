@@ -1,0 +1,28 @@
+{
+  "name": "xuper-desktop",
+  "productName": "Xuper Desktop",
+  "version": "0.1.5",
+  "description": "Independent Windows desktop adaptation of the public XuperTV webOS reconstruction",
+  "main": "desktop/main.cjs",
+  "type": "commonjs",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "check": "node scripts/check.cjs",
+    "test": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "hls.js": "1.7.4"
+  },
+  "devDependencies": {
+    "electron": "45.2.1"
+  },
+  "upstream": {
+    "repository": "https://github.com/cristianco7/XUPER-HYDRA-PORT-WEBOS",
+    "commit": "8c81b29550de72c4aa175f54f669597796bb73f4"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

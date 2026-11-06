@@ -1,0 +1,213 @@
+{
+  "status": "PASS: local integration and regression checks; Windows/external-service verification remains pending",
+  "host": "Linux x64, Electron 45.2.1 (Windows binary not executed)",
+  "checks": [
+    "isolated renderer and IPC",
+    "local service ping",
+    "home/search/settings navigation",
+    "preferences survive reload and full application restart",
+    "HEVC TS -> FFmpeg H.264/AAC playback",
+    "HLS.js playback"
+  ],
+  "vod": {
+    "width": 320,
+    "height": 180,
+    "time": 0.503125,
+    "source": "local FFmpeg relay"
+  },
+  "hls": {
+    "time": 0.506039,
+    "width": 320
+  },
+  "product": "Xuper Desktop 0.1.5",
+  "target": "Windows 11 x64 (Intel/AMD)",
+  "independent_from_original_apk": true,
+  "original_apk_converted": false,
+  "windows_runtime_executed": false,
+  "external_service_playback_verified": false,
+  "node_service_test": "PASS: method dispatch, unknown method rejection, HEVC input -> H.264/AAC MP4 output, abortMedia",
+  "syntax_check": "PASS: JavaScript syntax and retained playback contracts",
+  "electron_archive_checksum": "MATCH: official Electron v45.2.1 SHASUMS256.txt",
+  "upstream_revision": "8c81b29550de72c4aa175f54f669597796bb73f4",
+  "upstream_required_verifier": "scratch/verify_agents_rule.js is absent from the upstream archive; scripts/check.cjs checks retained desktop playback contracts instead. IPK-specific checks do not apply to a Windows ZIP.",
+  "known_limits": [
+    "Original account/login and purchases not implemented",
+    "Parental password validation incomplete in upstream",
+    "Real catalog/channels depend on external service; not validated in this delivery",
+    "Windows runtime and Windows FFmpeg need a test on the user PC",
+    "Anonymous activation from the cloud was rejected with portal100024; the user PC authorization is not established by that observation.",
+    "Native fullscreen requests verified through IPC; headless Linux cannot verify the Windows window manager effect.",
+    "Some sources do not expose total duration; percentage seeking requires it, but ±10s is available while source seeking is supported."
+  ],
+  "desktop_changes": [
+    "In-process replacement for webOS message bus",
+    "Sandboxed Electron window and narrow preload IPC",
+    "Stable custom origin and user-data directory",
+    "HLS.js player adapter",
+    "FFmpeg Windows x64 path and H.264/AAC compatibility transcoding",
+    "Loopback-only media proxy and cleanup on exit",
+    "TLS verification enabled",
+    "Windows menus, mouse pointer and version labels"
+  ],
+  "desktop_input_regression": {
+    "status": "PASS",
+    "channelsScroll": 1302,
+    "checks": [
+      "mouse wheel scrolls 100-channel list",
+      "mouse wheel scrolls movies and series",
+      "catalog beyond 60 entries accessible with mouse",
+      "click and native keyboard typing",
+      "Backspace, caret editing, Ctrl+A and Enter",
+      "clickable search pagination",
+      "on-screen keys and clear stay in sync",
+      "Escape returns home"
+    ],
+    "host": "Linux x64 / Electron; Windows-specific pointer drivers not tested"
+  },
+  "regression_0_1_1": {
+    "status": "PASS",
+    "host": "Linux x64, Electron 45.2.1 (Windows binary not executed)",
+    "checks": [
+      "isolated renderer and IPC",
+      "local service ping",
+      "home/search/settings navigation",
+      "preferences survive reload and full application restart",
+      "HEVC TS -> FFmpeg H.264/AAC playback",
+      "HLS.js playback"
+    ],
+    "vod": {
+      "width": 320,
+      "height": 180,
+      "time": 0.50908,
+      "source": "local FFmpeg relay"
+    },
+    "hls": {
+      "time": 0.51354,
+      "width": 320
+    }
+  },
+  "session_regression": {
+    "status": "PASS",
+    "checks": [
+      "single activation for concurrent calls",
+      "activation denial returned without recursive retry",
+      "25s deadline and stale answer isolation",
+      "activation login failure cannot renew itself"
+    ],
+    "external_network_used": false
+  },
+  "current_version_execution_tests": {
+    "status": "PASS",
+    "host": "Linux x64, Electron 45.2.1 (Windows binary not executed)",
+    "checks": [
+      "isolated renderer and IPC",
+      "local service ping",
+      "home/search/settings navigation",
+      "preferences survive reload and full application restart",
+      "HEVC TS -> FFmpeg H.264/AAC playback",
+      "HLS.js playback",
+      "movie card starts mini preview",
+      "detail errors shown visibly",
+      "empty stream URLs shown visibly"
+    ],
+    "vod": {
+      "width": 320,
+      "height": 180,
+      "time": 0.506292,
+      "source": "local FFmpeg relay"
+    },
+    "hls": {
+      "time": 0.517261,
+      "width": 320
+    }
+  },
+  "desktop_controls_regression": {
+    "status": "PASS",
+    "checks": [
+      "click mini preview expands the active video",
+      "click 60% seeks to 54s in a 90s relay video and playback continues",
+      "dragging previews and commits the selected time using the scaled bar",
+      "paused seek stays paused; +10s and −10s change the actual relay offset",
+      "play button resumes the video after a paused seek",
+      "all four aspect buttons change the video display",
+      "audio track, subtitle switch, size, style and close buttons work",
+      "direct MP4 mode also supports mouse seeking",
+      "fullscreen button requests enter/exit through native Electron IPC (headless window-manager effect unverified)",
+      "back returns player → detail → catalog and favorite button persists its change",
+      "back works from search and settings; active controls audited in every settings panel",
+      "global playback preference buttons update saved settings",
+      "episodes button opens the browser and clicking chapter 2 selects it",
+      "live channel list, previous channel, persistent favorite, format, retry and back buttons work",
+      "custom playlist input, add, delete last playlist and close buttons work"
+    ],
+    "host": "Linux Electron; Windows executable not run"
+  },
+  "disabled_desktop_features": [
+    "remote title filters",
+    "remote series notifications",
+    "parental PIN controls",
+    "live quality selector"
+  ],
+  "background_playback_regression": {
+    "status": "PASS",
+    "checks": [
+      "smooth: video advances with a hidden/minimized window and resumes visible without reloading",
+      "smooth: a manually paused video remains paused after minimizing and restoring",
+      "normal: video advances with a hidden/minimized window and resumes visible without reloading",
+      "normal: a manually paused video remains paused after minimizing and restoring"
+    ],
+    "windowStates": [
+      {
+        "mode": "smooth",
+        "minimized": true,
+        "hidden": true
+      },
+      {
+        "mode": "normal",
+        "minimized": true,
+        "hidden": true
+      }
+    ],
+    "host": "Linux Electron; native Windows minimize/occlusion requires destination verification"
+  },
+  "duration_regression": {
+    "status": "PASS",
+    "checks": [
+      "missing catalog/portal duration recovered from real FFmpeg source metadata, then 50% seek targets 45s",
+      "unknown full duration is shown honestly and +10s remains usable without metadata",
+      "clicking unknown-duration timeline does not start a spinner or false 30s playback failure"
+    ],
+    "host": "Linux Electron / real bundled-path FFmpeg integration; external service not used"
+  },
+  "duration_unit_tests": "PASS: 8 cases including verification of positive provisional values, fallback provenance, deadlines and privacy",
+  "duration_probe_limits": {
+    "deadline_ms": 8000,
+    "concurrent_probes": 2,
+    "registry_limit": 100,
+    "uses_external_ffprobe": false,
+    "interrupts_shared_playback_proxy": false
+  },
+  "total_duration_regression": {
+    "status": "PASS",
+    "checks": [
+      "real growing HLS starts with a short native duration, but title total stays12 from first playback through ENDLIST",
+      "unknown progressive HLS total is not replaced by buffer end; complete manifest reveals true total before video end",
+      "positive but short catalog12 is verified against source90 immediately, and midpoint seek targets45 rather than6"
+    ],
+    "observations": [
+      {
+        "native": 4.040248,
+        "current": 0.113672,
+        "timeline": {
+          "kind": "hls",
+          "complete": false,
+          "duration": 0
+        },
+        "label": "00:00:12",
+        "max": "12"
+      }
+    ],
+    "host": "Linux Electron; real HLS MediaSource and FFmpeg fixtures; external service not used"
+  },
+  "duration_verification_policy": "One source probe also checks positive provisional catalog durations; verified full-source, reliable native file, or title metadata outranks partial HLS buffer duration."
+}
