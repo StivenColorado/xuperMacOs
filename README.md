@@ -77,7 +77,7 @@ El paquete está preparado para Windows 11 de 64 bits **Intel/AMD**. No se ha pr
 - **Ctrl+F** abre la búsqueda; **Ctrl+H** vuelve a Inicio.
 - **F11** activa o desactiva la pantalla completa.
 - El menú **Ayuda → Acerca de esta versión** muestra el alcance de esta adaptación.
-- El modo de reproducción inicial es **Modo Fluido**: FFmpeg convierte vídeo a H.264/AAC para el reproductor de escritorio. Puede consumir bastante CPU, especialmente con vídeo de alta resolución.
+- El modo de reproducción inicial es **Normal (Directo)**; si un video da código 4 la app reintenta sola una vez en **Modo Fluido**: FFmpeg convierte vídeo a H.264/AAC para el reproductor de escritorio. Puede consumir bastante CPU, especialmente con vídeo de alta resolución.
 
 Las preferencias, favoritos e historial locales se guardan en `%APPDATA%\XuperDesktop`. No introduzcas credenciales de otras aplicaciones: esta versión no implementa la cuenta de la APK original.
 
@@ -136,10 +136,28 @@ Para desarrollar con Electron, instala Node.js 22.12+ y ejecuta `npm ci` y `npm 
 - Las imágenes y marcas reutilizadas del proyecto base mantienen sus titulares y no quedan cubiertas por la licencia MIT del código. La entrega no incluye películas ni episodios.
 
 
-## macOS
+## Ejecutar desde el repo (Windows y macOS)
 
-Requiere Node 22+ y FFmpeg (`brew install ffmpeg`). Ejecutar `npm ci && npm start`. El sistema se detecta solo; `XUPER_FFMPEG_PATH` permite indicar otro ffmpeg.
+El sistema se detecta solo. Requisitos: Node.js 22.12+ y FFmpeg.
 
-## Instalar como app
+**Windows (PowerShell)**
+
+```
+winget install Gyan.FFmpeg
+npm ci
+npm start
+```
+
+Alternativa sin instalar FFmpeg: copiar `ffmpeg.exe` a `bin/ffmpeg.exe`. Para un ZIP portable: `python scripts/build-windows.py`.
+
+**macOS**
+
+```
+brew install ffmpeg
+npm ci
+npm start
+```
 
 `./scripts/install-macos.sh` crea `/Applications/Xuper.app` (se busca como "Xuper").
+
+`XUPER_FFMPEG_PATH` permite indicar otro ffmpeg. Si falta ffmpeg, el Modo Fluido avisa y el modo Normal sigue funcionando.
