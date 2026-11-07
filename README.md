@@ -4,6 +4,8 @@ Versión independiente de escritorio basada en el código público de [cristianc
 
 **Es una versión experimental. No es una conversión de la APK móvil 6.8.1 ni una publicación oficial de Xuper.**
 
+![alt text](image.png)
+
 ## Cambios de la versión 0.1.5
 
 - La barra deja de confundir el tramo de vídeo cargado con la duración total de la película o del capítulo.
