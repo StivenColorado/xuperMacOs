@@ -497,7 +497,7 @@ function forward(req, res, entry, token) {
       }
       if (!res.headersSent && entry && entry.backupUrls && entry.backupIndex < entry.backupUrls.length) {
         var nextUrl = entry.backupUrls[entry.backupIndex++];
-        console.log('[proxy] upstream falló (' + (uErr && (uErr.code || uErr.message)) + '), reintentando con CDN alternativa: ' + nextUrl);
+        try { require('./ffmpeg-relay').log('proxy upstream fallo (' + (uErr && (uErr.code || uErr.message)) + '), CDN alternativa'); } catch (eLog) { /* diagnostic log is optional */ }
         entry.url = nextUrl;
         entry.resolvedIp = '';
         cleanup();

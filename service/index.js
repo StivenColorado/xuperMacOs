@@ -139,7 +139,9 @@ function attachSubtitles(payload) {
 function resolveStream(message, forceRelay) {
   var payload = message.payload || {};
   var options = { trackIndex: payload.trackIndex };
+  var resolveStartedAt = Date.now();
   magis.resolve(payload.contentId, payload.seriesContentId, options, function (err, stream) {
+    relay.log('resolve ' + (err ? 'error: ' + err.message : 'ok') + ' en ' + (Date.now() - resolveStartedAt) + ' ms');
     if (err) { return fail(message, err); }
     if (!stream || !/^https?:\/\//i.test(stream.url || '')) {
       return fail(message, new Error('El portal no devolvió un enlace de vídeo válido'));

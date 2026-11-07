@@ -517,7 +517,17 @@ function vodFailure(phase, message) {
 }
 document.addEventListener('xuper:playback-timeout', function () {
   if (state.playerMode === 'vod' && (state.screen === 'detail' || state.screen === 'player')) {
-    vodFailure(lastVodAttempt.phase, 'La carga no terminó dentro de 30 segundos');
+    /* A stalled Normal stream gets the same single Modo Fluido retry as code 4. */
+    var stalled = state.playerItem;
+    var stalledKey = stalled ? (mediaInfoKey(stalled) || smoothModeKey(stalled)) : '';
+    if (state.screen === 'player' && state.streamMode === 'normal' && stalled && autoSmoothFallbackKey !== stalledKey) {
+      autoSmoothFallbackKey = stalledKey;
+      state.streamMode = 'smooth';
+      setPlayerStatus('Reintentando en modo compatible…');
+      restartCurrentPlayback();
+      return;
+    }
+    vodFailure('el vídeo', 'no empezó a reproducirse en 30 segundos. Prueba de nuevo o cambia entre Normal y Modo Fluido');
   }
 });
 function rememberCdnProbe(kind, payload) {
@@ -4699,7 +4709,10 @@ function portalServiceCall(method, params, done, customTimeout) {
 
   function rememberWatchProgress(current, duration, force) {
     var item = state.playerItem;
-    if (!item || !item.id || current < 3) { return; }
+    if (!item || !item.id) { return; }
+    var total = vodPlaybackDuration() || durationToSeconds(duration);
+    if ((playerVideo && playerVideo.ended) || (total > 0 && current > total - 30)) { current = 0; }
+    else if (current < 3) { return; }
     var now = Date.now();
     if (!force && now - lastHistorySaveAt < 15000) { return; }
     lastHistorySaveAt = now;
@@ -5546,6 +5559,9 @@ function portalServiceCall(method, params, done, customTimeout) {
      the infobar and the resolver on the same episode. */
   function playEpisode(item, ep) {
     if (!item || !ep) { return; }
+    /* Stopping saves the watch position under state.playerEpisode, so it must
+       run while that is still the episode being left. */
+    stopPlayerVideo();
     state.playerItem = item;
     state.playerEpisode = ep;
     state.detailEpisode = ep;
@@ -5559,7 +5575,6 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (state.episodeSwitchTimer) { clearTimeout(state.episodeSwitchTimer); }
     state.episodeSwitchSeq = (state.episodeSwitchSeq || 0) + 1;
     var switchSeq = state.episodeSwitchSeq;
-    stopPlayerVideo();
     setPlayerStatus('Cambiando capítulo…');
     state.episodeSwitchTimer = setTimeout(function () {
       state.episodeSwitchTimer = null;
@@ -7727,6 +7742,9 @@ function portalServiceCall(method, params, done, customTimeout) {
     window.addEventListener('popstate', function () {
       back();
     }, false);
+    document.addEventListener('click', function (e) {
+      if (seasonPopup && !closest(e.target, '.season-popup') && !closest(e.target, '.detail-season')) { closeSeasonPopup(); }
+    }, true);
     document.addEventListener('click', function (e) {
       var f = closest(e.target, '.focusable');
       if (!f) { return; }

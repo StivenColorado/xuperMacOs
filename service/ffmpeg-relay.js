@@ -22,7 +22,7 @@ var current = null;       // { ff } stream activo (solo uno a la vez)
 
 function log() {
   var args = Array.prototype.slice.call(arguments);
-  try { fs.appendFileSync(require('path').join(require('os').tmpdir(), 'xuper-desktop-relay.log'), args.join(' ') + '\n'); } catch (eLog) { /* diagnostic log is optional */ }
+  try { fs.appendFileSync(require('path').join(require('os').tmpdir(), 'xuper-desktop-relay.log'), new Date().toISOString().slice(11, 23) + ' ' + args.join(' ') + '\n'); } catch (eLog) { /* diagnostic log is optional */ }
   console.log.apply(console, ['[relay]'].concat(args));
 }
 
@@ -193,11 +193,13 @@ var server = http.createServer(function (req, res) {
   var m = /^\/s\/([0-9a-f]+)\.mp4$/.exec(u.pathname || '');
   var s = m && sessions[m[1]];
   if (!s) {
+    log('peticion sin sesion: ' + req.method + ' ' + (u.pathname || ''));
     res.writeHead(404, { 'Access-Control-Allow-Origin': '*' });
     return res.end();
   }
 
   if (req.method === 'HEAD') {
+    log('HEAD sesion ' + m[1]);
     res.writeHead(200, {
       'Content-Type': 'video/mp4',
       'Accept-Ranges': 'none',
@@ -211,6 +213,8 @@ var server = http.createServer(function (req, res) {
 
   stopCurrent();   // el player a veces abre y aborta peticiones; no dejamos procesos huerfanos
 
+  var requestedAt = Date.now();
+  log('solicitud inicio=' + start + 's audio=' + audio + (s.hevc ? ' hevc' : ''));
   resolveForFfmpeg(s, function (input) {
     var ff = spawn(FFMPEG, buildArgs(input, start, audio), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     current = { ff: ff };
@@ -229,6 +233,7 @@ var server = http.createServer(function (req, res) {
 
   ff.stdout.on('data', function (chunk) {
     if (!started) {
+      log('primer dato a los ' + (Date.now() - requestedAt) + ' ms');
       res.writeHead(200, {
         'Content-Type': 'video/mp4',
         'Accept-Ranges': 'none',
@@ -252,7 +257,7 @@ var server = http.createServer(function (req, res) {
       started = true;
     }   // ffmpeg no produjo nada
     res.end();
-    if (code) log('ffmpeg termino con codigo', code);
+    log('ffmpeg termino con codigo', code, 'tras', Date.now() - requestedAt, 'ms');
   });
 
     res.on('close', function () { try { ff.kill('SIGKILL'); } catch (e) { /* ya termino */ } });
@@ -264,6 +269,7 @@ server.listen(PORT, HOST, function () { log('escuchando en', HOST + ':' + PORT);
 
 module.exports = {
   register: register,
+  log: log,
   stop: stopCurrent,
   available: function () {
     /* A packaged file can exist but lack +x (ares-package on Windows writes

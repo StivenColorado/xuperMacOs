@@ -62,7 +62,7 @@
         guard = setTimeout(function () {
           playback.hidden = false;
           playback.classList.add('is-error');
-          playback.textContent = 'El servicio no completó la carga del vídeo. Abre Diagnóstico para ver el último intento.';
+          playback.textContent = 'El vídeo no empezó a reproducirse en 30 segundos. Prueba de nuevo o cambia entre Normal y Modo Fluido.';
           document.dispatchEvent(new CustomEvent('xuper:playback-timeout'));
         }, 30000);
       }
