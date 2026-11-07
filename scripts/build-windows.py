@@ -52,7 +52,7 @@ with zipfile.ZipFile(runtime) as archive:
 (target / "electron.exe").rename(target / "Xuper Desktop.exe")
 (target / "resources" / "default_app.asar").unlink(missing_ok=True)
 application = target / "resources" / "app"
-for name in ["desktop", "service", "ui", "licenses"]:
+for name in ["desktop", "service", "ui", "licenses", "build"]:
     shutil.copytree(ROOT / name, application / name, dirs_exist_ok=True)
 for name in ["package.json", "README.md", "LICENSE"]:
     shutil.copy2(ROOT / name, application / name)

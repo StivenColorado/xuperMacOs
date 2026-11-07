@@ -4790,6 +4790,12 @@ function portalServiceCall(method, params, done, customTimeout) {
     return 0;
   }
 
+  /* Subtitles come from the remote service: escape everything except i/b/u. */
+  function escapeSubtitle(line) {
+    return String(line).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/&lt;(\/?)(i|b|u)&gt;/gi, '<$1$2>');
+  }
+
   function parseSRT(data) {
     var cues = [];
     if (!data) return cues;
@@ -4803,7 +4809,7 @@ function portalServiceCall(method, params, done, customTimeout) {
           var m = timeLine.split('-->');
           var start = parseTimestamp(m[0].trim());
           var end = parseTimestamp(m[1].trim());
-          var txt = textLines.join('<br>').replace(/<font[^>]*>/gi, '').replace(/<\/font>/gi, '').trim();
+          var txt = textLines.map(escapeSubtitle).join('<br>').trim();
           if (txt) cues.push({ start: start, end: end, text: txt });
         }
       }
@@ -4913,6 +4919,7 @@ function portalServiceCall(method, params, done, customTimeout) {
 
   /* Called when a different title is opened, never when zapping episodes. */
   function resetMediaSelection() {
+    resumeAsked = {};
     autoSmoothFallbackKey = '';
     vodCurrentAudioTrack = 0;
     vodAudioChosen = false;
@@ -7053,7 +7060,76 @@ function portalServiceCall(method, params, done, customTimeout) {
     resolveNow();
   }
 
+  /* Resume prompt: offers the saved minute for this title (and episode, for series). */
+  var resumeAsked = {};
+  var pendingResumeAt = 0;
+
+  function resumeRecordFor(item, episode) {
+    if (!item || !item.id) { return null; }
+    var hist = localProfile.history || [];
+    var rec = null;
+    for (var i = 0; i < hist.length; i++) {
+      if (String(hist[i].id) === String(item.id)) { rec = hist[i]; break; }
+    }
+    if (!rec) { return null; }
+    if (rec.series && (!episode || String(episode.id) !== String(rec.episodeId))) { return null; }
+    var pos = rec.position || 0, dur = rec.duration || 0;
+    if (pos < 30 || (dur && pos > dur - 60)) { return null; }
+    return rec;
+  }
+
+  function askResume(rec, done) {
+    var overlay = el('div', 'resume-overlay');
+    var box = el('div', 'resume-box');
+    var what = rec.series ? ('Episodio ' + (rec.episodeNumber || '') + ' · ') : '';
+    box.appendChild(el('div', 'resume-title', rec.title || 'Contenido'));
+    box.appendChild(el('div', 'resume-text', 'Dejaste de ver ' + what + 'en ' + formatTime(rec.position)));
+    var again = el('button', 'resume-btn', 'Continuar desde ' + formatTime(rec.position));
+    var fresh = el('button', 'resume-btn', 'Empezar desde el inicio');
+    again.type = fresh.type = 'button';
+    box.appendChild(again); box.appendChild(fresh);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    again.focus();
+    function finish(seconds) {
+      document.removeEventListener('keydown', onKey, true);
+      overlay.parentNode.removeChild(overlay);
+      done(seconds);
+    }
+    function onKey(e) {
+      e.stopPropagation();
+      var k = e.key;
+      if (k === 'Enter' || k === ' ') { e.preventDefault(); (document.activeElement === fresh ? fresh : again).click(); }
+      else if (k === 'Escape') { e.preventDefault(); fresh.click(); }
+      else if (/^Arrow|^Tab$/.test(k)) { e.preventDefault(); (document.activeElement === again ? fresh : again).focus(); }
+    }
+    document.addEventListener('keydown', onKey, true);
+    again.addEventListener('click', function () { finish(rec.position); });
+    fresh.addEventListener('click', function () { finish(0); });
+  }
+
+  function playResumable(url) {
+    var at = pendingResumeAt;
+    pendingResumeAt = 0;
+    if (at <= 0) { playUrl(url); return; }
+    if (url.indexOf(':8787/s/') !== -1) { playUrl(url + '?start=' + Math.floor(at)); return; }
+    playUrl(url, { startPosition: at });
+  }
+
   function startPlayerVideo(item, episode) {
+    var it = item || state.playerItem;
+    var rec = window.XUPER_DESKTOP ? resumeRecordFor(it, episode || state.playerEpisode) : null;
+    var key = rec ? rec.id + ':' + rec.episodeId : '';
+    pendingResumeAt = 0;
+    if (!rec || resumeAsked[key]) { startPlayerVideoNow(item, episode); return; }
+    resumeAsked[key] = true;
+    askResume(rec, function (seconds) {
+      pendingResumeAt = seconds;
+      startPlayerVideoNow(item, episode);
+    });
+  }
+
+  function startPlayerVideoNow(item, episode) {
     if (!playerVideo) { return; }
     if (episode) {
       state.playerEpisode = episode;
@@ -7085,7 +7161,7 @@ function portalServiceCall(method, params, done, customTimeout) {
         var epNum = episode ? (episode.number || episode.seriesNumber || '') : '';
         setPlayerStatus(epNum ? ('Cargando capítulo ' + epNum + '…') : 'Cargando capítulo…');
         resolvePlayerStream(it, function (url) {
-          if (url) { playUrl(url); }
+          if (url) { playResumable(url); }
           else if (!state.streamError) { setPlayerStatus('Sin fuente de reproducción'); }
         });
       };
@@ -7100,7 +7176,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       var epNum = episode ? (episode.number || episode.seriesNumber || '') : '';
       setPlayerStatus(epNum ? ('Cargando capítulo ' + epNum + '…') : 'Cargando capítulo…');
       resolvePlayerStream(it, function (url) {
-        if (url) { playUrl(url); }
+        if (url) { playResumable(url); }
         else if (!state.streamError) { setPlayerStatus('Sin fuente de reproducción'); }
       });
       return;
@@ -7567,24 +7643,41 @@ function portalServiceCall(method, params, done, customTimeout) {
     });
     var tips = document.querySelector('.vod-infobar-tips');
     clear(tips);
+    var SVG = function (body) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + body + '</svg>'; };
+    var ICON = {
+      back: SVG('<path d="M15 5l-7 7 7 7"/>'),
+      rewind: SVG('<path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6"/><text x="12" y="16.5" font-size="7" text-anchor="middle" fill="currentColor" stroke="none">10</text>'),
+      forward: SVG('<path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6"/><text x="12" y="16.5" font-size="7" text-anchor="middle" fill="currentColor" stroke="none">10</text>'),
+      play: SVG('<path d="M8 5v14l11-7z" fill="currentColor"/>'),
+      pause: SVG('<path d="M8 5v14M16 5v14" stroke-width="3.2"/>'),
+      settings: SVG('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
+      episodes: SVG('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/>'),
+      fullscreen: SVG('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>')
+    };
     var defs = [
-      { id: 'vod-back', label: 'Volver', run: desktopBack },
-      { id: 'vod-rewind', label: '−10 s', name: 'Retroceder 10 segundos', run: function () { playerSeek(-10); } },
-      { id: 'vod-toggle', label: 'Pausa', name: 'Pausar o reanudar', run: togglePlayerPlayPause },
-      { id: 'vod-forward', label: '+10 s', name: 'Adelantar 10 segundos', run: function () { playerSeek(10); } },
-      { id: 'vod-settings', label: 'Ajustes', run: openPlaySettingView },
-      { id: 'vod-episodes', label: 'Episodios', run: openEpisodeBrowser },
-      { id: 'vod-fullscreen', label: 'Pantalla completa', run: function () { window.desktop.fullscreen(); } }
+      { id: 'vod-back', icon: 'back', label: 'Volver', run: desktopBack },
+      { id: 'vod-rewind', icon: 'rewind', label: '−10 s', name: 'Retroceder 10 segundos', run: function () { playerSeek(-10); } },
+      { id: 'vod-toggle', icon: 'pause', label: 'Pausa', name: 'Pausar o reanudar', run: togglePlayerPlayPause },
+      { id: 'vod-forward', icon: 'forward', label: '+10 s', name: 'Adelantar 10 segundos', run: function () { playerSeek(10); } },
+      { id: 'vod-settings', icon: 'settings', label: 'Ajustes', run: openPlaySettingView },
+      { id: 'vod-episodes', icon: 'episodes', label: 'Episodios', run: openEpisodeBrowser },
+      { id: 'vod-fullscreen', icon: 'fullscreen', label: 'Pantalla completa', run: function () { window.desktop.fullscreen(); } }
     ];
     for (var i = 0; i < defs.length; i++) {
-      var b = el('button', 'vod-tip focusable', defs[i].label);
+      var b = el('button', 'vod-tip focusable');
+      b.innerHTML = ICON[defs[i].icon];
       b.type = 'button'; b.id = defs[i].id;
+      b.title = defs[i].name || defs[i].label;
       b.setAttribute('aria-label', defs[i].name || defs[i].label);
       b._activate = defs[i].run;
       tips.appendChild(b);
     }
     function updateButtons() {
-      $('vod-toggle').textContent = playerVideo.paused ? 'Reproducir' : 'Pausa';
+      var toggle = $('vod-toggle');
+      toggle.innerHTML = playerVideo.paused ? ICON.play : ICON.pause;
+      var toggleLabel = playerVideo.paused ? 'Reproducir' : 'Pausar';
+      toggle.title = toggleLabel;
+      toggle.setAttribute('aria-label', toggleLabel);
       $('vod-episodes').hidden = !isSeriesItem(state.playerItem);
       var canSkip = state.playerMode === 'vod' && !!(playerVideo.currentSrc || playerVideo.getAttribute('src'));
       $('vod-forward').disabled = !canSkip;
@@ -7610,6 +7703,13 @@ function portalServiceCall(method, params, done, customTimeout) {
   function boot() {
     fitDesignViewport();
     window.addEventListener('resize', fitDesignViewport, false);
+    /* Wheel/trackpad scrolling moves tiles into view without any focus change. */
+    var posterScrollWait = false;
+    document.addEventListener('scroll', function () {
+      if (posterScrollWait) { return; }
+      posterScrollWait = true;
+      setTimeout(function () { posterScrollWait = false; refreshPosterMemory(); }, 120);
+    }, true);
     window.addEventListener('orientationchange', fitDesignViewport, false);
     document.addEventListener('visibilitychange', fitDesignViewport, false);
     /* Some webOS builds only report the final window size after the splash

@@ -11,6 +11,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'xuper', privileges: {
 
 const info = require('../package.json');
 const { createService } = require('./service.cjs');
+const iconFile = path.join(__dirname, '..', 'build', 'icon.png');
 let windowRef;
 let service;
 let quitting = false;
@@ -77,9 +78,10 @@ async function start() {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'fullscreen'));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
 
+  if (process.platform === 'darwin' && fs.existsSync(iconFile)) app.dock.setIcon(iconFile);
   windowRef = new BrowserWindow({
     title: 'Xuper Desktop', width: 1360, height: 840, minWidth: 960, minHeight: 600,
-    backgroundColor: '#08090e', show: false,
+    backgroundColor: '#08090e', show: false, icon: iconFile,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true, sandbox: true, nodeIntegration: false,
@@ -89,6 +91,7 @@ async function start() {
       webSecurity: true, allowRunningInsecureContent: false
     }
   });
+  app.on('web-contents-created', (_e, contents) => contents.on('will-attach-webview', (event) => event.preventDefault()));
   windowRef.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   windowRef.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('xuper://app/')) event.preventDefault();

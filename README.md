@@ -165,3 +165,7 @@ npm start
 ## Instaladores
 
 Al subir una etiqueta `v*` (por ejemplo `git tag v0.1.5 && git push --tags`) GitHub Actions compila el ZIP portable de Windows (con `Xuper Desktop.exe` y FFmpeg) y el `.dmg` de macOS (Apple Silicon) y los publica en Releases. También se puede lanzar a mano desde la pestaña Actions. El `.dmg` no está firmado: la primera vez, clic derecho → Abrir. En macOS hay que instalar FFmpeg con `brew install ffmpeg`.
+
+## Seguridad frente al servicio externo
+
+La interfaz corre aislada (sandbox, sin acceso a Node), con una política CSP que solo permite scripts propios y medios locales, IPC limitado a una lista de métodos, permisos del navegador denegados y navegación externa bloqueada. FFmpeg solo puede abrir `http/https/tcp/tls/crypto` (no archivos locales), y los subtítulos remotos se escapan antes de mostrarse. La app nunca descarga ni ejecuta programas del servicio. Mantén Electron y FFmpeg actualizados.

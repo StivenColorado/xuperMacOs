@@ -11,7 +11,7 @@ function fixture(cachedAddresses = {}) {
   const context=vm.createContext({ module:{exports:{}}, exports:{}, __dirname:path.resolve(__dirname,'../service'),
     process:{env:{XUPER_FFMPEG_PATH:'/synthetic/ffmpeg'},platform:'win32'},
     require(name){
-      if(name==='./dnsx')return {cached(host){return cachedAddresses[host] ? {ips:cachedAddresses[host]} : null;},ffmpegTlsArgs(){return ['-tls_verify','1'];}};
+      if(name==='./dnsx')return {cached(host){return cachedAddresses[host] ? {ips:cachedAddresses[host]} : null;},ffmpegTlsArgs(){return ['-tls_verify','1'];},isCacheFlyIp(ip){return /^66\.225\./.test(ip);}};
       if(name==='./ffmpeg-path')return ()=>process.env.XUPER_FFMPEG_PATH||'/usr/bin/ffmpeg';
       if(name==='child_process')return {spawn(binary,args,options){const child=new EventEmitter();child.stderr=new EventEmitter();child.kills=[];child.kill=signal=>child.kills.push(signal);requests.push({binary,args,options,child});return child;}};
       return require(name);
@@ -91,4 +91,12 @@ test('HTTP probing reuses cached DNS with the original Host and HTTPS retains TL
   const localhost=f.api.register({url:'http://localhost/video.mp4'});f.api.get(localhost,()=>{});
   const localArgs=f.requests[2].args;assert.equal(localArgs[localArgs.indexOf('-i')+1],'http://localhost/video.mp4');
   f.api.close();
+});
+
+test('HTTPS to a cached CacheFly address is probed by IP with the portal Host',()=>{
+  const f=fixture({'cdn.example.invalid':['66.225.197.106']});
+  const id=f.api.register({url:'https://cdn.example.invalid/vod/a.ts'});f.api.get(id,()=>{});
+  const args=f.requests[0].args;
+  assert.equal(args[args.indexOf('-i')+1],'https://66.225.197.106/vod/a.ts');
+  assert.ok(args[args.indexOf('-headers')+1].includes('Host: cdn.example.invalid\r\n'));
 });

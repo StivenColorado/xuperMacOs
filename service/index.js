@@ -165,15 +165,18 @@ function resolveStream(message, forceRelay) {
        remains permanently at "Conectando…".  The proxy is still started for
        subtitle URLs only. */
     if (useSmoothMode) {
-      var relayUrl = relay.register(stream, { hevc: isHevc, audio: Number(payload.audioTrack) || 0 });
-      console.log('[xuper-service] routing stream via direct ffmpeg relay: ' + relayUrl);
-      stream.proxyPath = relayUrl;
-      stream.mime = 'video/mp4';
-      stream.isRelay = true;
-      stream.isHls = false;
-      proxy.start(function (perr) {
-        if (perr) { return fail(message, perr); }
-        respond(message, null, attachSubtitles(stream));
+      /* Resolving first fills the shared DNS cache, which the duration probe needs to reach a CacheFly CDN by address. */
+      dnsx.resolve((urlmod.parse(stream.url || '').hostname) || '', function () {
+        var relayUrl = relay.register(stream, { hevc: isHevc, audio: Number(payload.audioTrack) || 0 });
+        console.log('[xuper-service] routing stream via direct ffmpeg relay: ' + relayUrl);
+        stream.proxyPath = relayUrl;
+        stream.mime = 'video/mp4';
+        stream.isRelay = true;
+        stream.isHls = false;
+        proxy.start(function (perr) {
+          if (perr) { return fail(message, perr); }
+          respond(message, null, attachSubtitles(stream));
+        });
       });
       return;
     }

@@ -75,7 +75,8 @@ function buildArgs(s, start, audio) {
   var h = splitHeaders(s.headers);
   var args = [
     '-hide_banner', '-loglevel', 'warning', '-nostdin',
-    '-probesize', '1M', '-analyzeduration', '1M'
+    '-probesize', '1M', '-analyzeduration', '1M',
+    '-protocol_whitelist', 'http,https,tcp,tls,crypto'
   ];
   if (/^https?:\/\//i.test(s.url)) {   // estas opciones solo existen para entradas HTTP(S)
     args.push('-rw_timeout', '15000000');

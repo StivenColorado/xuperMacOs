@@ -110,13 +110,14 @@ function get(id, done) {
     var originalHost = '';
     // Reuse an address that playback already resolved through secure DNS. This
     // is cache-only: a missing entry never starts another resolver request.
-    // HTTPS keeps its hostname so FFmpeg can verify its TLS certificate/SNI.
+    // HTTPS keeps its hostname so FFmpeg can verify its TLS certificate/SNI,
+    // except for CacheFly addresses: their certificate never lists the portal's alias.
     var parsed = urlmod.parse(target);
-    if (parsed.protocol === 'http:' && parsed.hostname && parsed.hostname.toLowerCase() !== 'localhost' &&
-        !require('net').isIP(parsed.hostname)) {
+    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname &&
+        parsed.hostname.toLowerCase() !== 'localhost' && !require('net').isIP(parsed.hostname)) {
       var cached = dnsx.cached(parsed.hostname);
       var ip = cached && cached.ips && cached.ips[0];
-      if (ip && require('net').isIP(ip) === 4) {
+      if (ip && require('net').isIP(ip) === 4 && (parsed.protocol === 'http:' || dnsx.isCacheFlyIp(ip))) {
         originalHost = parsed.host;
         parsed.hostname = ip;
         parsed.host = ip + (parsed.port ? ':' + parsed.port : '');
@@ -125,7 +126,7 @@ function get(id, done) {
       }
     }
     var args = ['-hide_banner', '-nostdin', '-loglevel', 'info', '-rw_timeout', '5000000',
-      '-probesize', '1M', '-analyzeduration', '1M'];
+      '-probesize', '1M', '-analyzeduration', '1M', '-protocol_whitelist', 'http,https,tcp,tls,crypto'];
     if (/^https:/i.test(target)) args.push.apply(args, dnsx.ffmpegTlsArgs(target, ''));
     var lines = [], headers = entry.stream.headers || {};
     Object.keys(headers).forEach(function (name) {
