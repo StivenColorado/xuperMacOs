@@ -515,18 +515,23 @@ function vodFailure(phase, message) {
   state.streamError = 'No se pudo cargar ' + phase + ': ' + safe;
   setPlayerStatus(state.streamError);
 }
+var reconnectPending = false;
+function inVodPlayer() { return state.playerMode === 'vod' && state.screen === 'player' && !!state.playerItem; }
+function waitForConnection() {
+  reconnectPending = true;
+  setPlayerStatus('Sin conexión. La reproducción se reanudará cuando vuelva internet…');
+}
+window.addEventListener('offline', function () { if (inVodPlayer()) { waitForConnection(); } });
+window.addEventListener('online', function () {
+  if (!reconnectPending) { return; }
+  reconnectPending = false;
+  if (!inVodPlayer()) { return; }
+  setPlayerStatus('Conexión recuperada, reanudando…');
+  setTimeout(function () { if (inVodPlayer()) { restartCurrentPlayback(); } }, 1500);
+});
 document.addEventListener('xuper:playback-timeout', function () {
+  if (!navigator.onLine && inVodPlayer()) { waitForConnection(); return; }
   if (state.playerMode === 'vod' && (state.screen === 'detail' || state.screen === 'player')) {
-    /* A stalled Normal stream gets the same single Modo Fluido retry as code 4. */
-    var stalled = state.playerItem;
-    var stalledKey = stalled ? (mediaInfoKey(stalled) || smoothModeKey(stalled)) : '';
-    if (state.screen === 'player' && state.streamMode === 'normal' && stalled && autoSmoothFallbackKey !== stalledKey) {
-      autoSmoothFallbackKey = stalledKey;
-      state.streamMode = 'smooth';
-      setPlayerStatus('Reintentando en modo compatible…');
-      restartCurrentPlayback();
-      return;
-    }
     vodFailure('el vídeo', 'no empezó a reproducirse en 30 segundos. Prueba de nuevo o cambia entre Normal y Modo Fluido');
   }
 });
@@ -6782,6 +6787,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       hideNextEpisodeLoading();
       releaseRelaySeek();
       var code = playerVideo.error && playerVideo.error.code;
+      if (!navigator.onLine && inVodPlayer()) { waitForConnection(); return; }
       /* Some newer webOS releases reject Starfish's legacy mediaOption
          parameter for every HLS channel and report MEDIA_ERR_SRC_NOT_SUPPORTED
          (4). Retry only live HLS once with the standard HTML5 HLS source.
@@ -6805,27 +6811,6 @@ function portalServiceCall(method, params, done, customTimeout) {
         state.streamError = 'No fue posible cambiar el idioma en reproducción Normal';
         setPlayerStatus(state.streamError);
         return;
-      }
-      /* Some portal VOD files are rejected by a TV's direct TS pipeline even
-         though the same HEVC/AAC content plays when remuxed as fragmented MP4.
-         Retry once through the protected Modo Fluido route, never in a loop.
-         The retry belongs to this episode only: remembering it for the whole
-         series opened every following episode in Modo Fluido even after the
-         viewer picked Normal. */
-      if (code === 4 && state.playerMode === 'vod' && state.streamMode === 'normal' && state.playerItem) {
-        var failedItem = state.playerItem;
-        var failedKey = mediaInfoKey(failedItem) || smoothModeKey(failedItem);
-        if (autoSmoothFallbackKey !== failedKey) {
-          autoSmoothFallbackKey = failedKey;
-          state.streamMode = 'smooth';
-          setPlayerStatus('Reintentando película en modo compatible…');
-          setTimeout(function () {
-            if (state.playerMode === 'vod' && state.playerItem === failedItem && state.streamMode === 'smooth') {
-              restartCurrentPlayback();
-            }
-          }, 0);
-          return;
-        }
       }
       state.streamError = 'No se pudo abrir el stream (código ' + (code || 'error') + ')';
       playerVideo.classList.remove('is-active');
@@ -7087,7 +7072,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       if (String(hist[i].id) === String(item.id)) { rec = hist[i]; break; }
     }
     if (!rec) { return null; }
-    if (rec.series && (!episode || String(episode.id) !== String(rec.episodeId))) { return null; }
+    if (rec.series && !rec.episodeId) { return null; }
     var pos = rec.position || 0, dur = rec.duration || 0;
     if (pos < 30 || (dur && pos > dur - 60)) { return null; }
     return rec;
@@ -7134,13 +7119,19 @@ function portalServiceCall(method, params, done, customTimeout) {
   function startPlayerVideo(item, episode) {
     var it = item || state.playerItem;
     var rec = window.XUPER_DESKTOP ? resumeRecordFor(it, episode || state.playerEpisode) : null;
-    var key = rec ? rec.id + ':' + rec.episodeId : '';
+    var key = rec ? rec.id : '';
     pendingResumeAt = 0;
     if (!rec || resumeAsked[key]) { startPlayerVideoNow(item, episode); return; }
     resumeAsked[key] = true;
     askResume(rec, function (seconds) {
+      var target = episode;
+      if (seconds > 0 && rec.series && it.episodes) {
+        for (var i = 0; i < it.episodes.length; i++) {
+          if (String(it.episodes[i].id) === String(rec.episodeId)) { target = it.episodes[i]; break; }
+        }
+      }
       pendingResumeAt = seconds;
-      startPlayerVideoNow(item, episode);
+      startPlayerVideoNow(item, target);
     });
   }
 
@@ -7592,7 +7583,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     button.addEventListener('click', desktopBack);
     document.body.appendChild(button);
     setInterval(function () {
-      button.hidden = state.screen === 'welcome';
+      button.hidden = state.screen === 'welcome' || (state.screen === 'player' && !state.infobar && !state.episodeBrowserOpen && !playSettingViewOpen);
       button.disabled = state.screen === 'home' && state.tab === 0 && !dialogAddonsOpen;
     }, 150);
   }
@@ -7667,7 +7658,8 @@ function portalServiceCall(method, params, done, customTimeout) {
       pause: SVG('<path d="M8 5v14M16 5v14" stroke-width="3.2"/>'),
       settings: SVG('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
       episodes: SVG('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/>'),
-      fullscreen: SVG('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>')
+      fullscreen: SVG('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+      exitFullscreen: SVG('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>')
     };
     var defs = [
       { id: 'vod-back', icon: 'back', label: 'Volver', run: desktopBack },
@@ -7694,10 +7686,16 @@ function portalServiceCall(method, params, done, customTimeout) {
       toggle.title = toggleLabel;
       toggle.setAttribute('aria-label', toggleLabel);
       $('vod-episodes').hidden = !isSeriesItem(state.playerItem);
+      var isFull = window.innerWidth >= window.screen.width && window.innerHeight >= window.screen.height;
+      var fsBtn = $('vod-fullscreen');
+      fsBtn.innerHTML = isFull ? ICON.exitFullscreen : ICON.fullscreen;
+      fsBtn.title = isFull ? 'Salir de pantalla completa' : 'Pantalla completa';
+      fsBtn.setAttribute('aria-label', fsBtn.title);
       var canSkip = state.playerMode === 'vod' && !!(playerVideo.currentSrc || playerVideo.getAttribute('src'));
       $('vod-forward').disabled = !canSkip;
       $('vod-rewind').disabled = !canSkip;
     }
+    window.addEventListener('resize', updateButtons);
     playerVideo.addEventListener('play', updateButtons);
     playerVideo.addEventListener('pause', updateButtons);
     playerVideo.addEventListener('loadedmetadata', updateButtons);
