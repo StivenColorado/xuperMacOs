@@ -1005,7 +1005,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     var savedPlayback = safeLocalRead(LOCAL_PLAYBACK_KEY, null);
     if (savedPlayback) {
       for (var pKey in state.playback) {
-        if (state.playback.hasOwnProperty(pKey) && savedPlayback[pKey] !== undefined) {
+        if (pKey !== 'streamMode' && state.playback.hasOwnProperty(pKey) && savedPlayback[pKey] !== undefined) {
           state.playback[pKey] = savedPlayback[pKey];
         }
       }
@@ -6577,6 +6577,11 @@ function portalServiceCall(method, params, done, customTimeout) {
     var dur = vodPlaybackDuration();
     if (t < 0) { t = 0; }
     if (dur > 0 && t > dur - 1) { t = dur - 1; }
+    var tl = playerVideo._xuperTimeline, sk = playerVideo.seekable;
+    if (tl && tl.kind === 'hls' && !tl.complete && sk && sk.length && t > sk.end(sk.length - 1) + 1) {
+      setPlayerStatus('Preparando el índice del vídeo: ese punto aún no está disponible. Prueba de nuevo en unos segundos.');
+      setTimeout(function () { if (!state.streamError) { setPlayerStatus(''); } }, 4000);
+    }
     try { playerVideo.currentTime = t; } catch (eSeek) { /* ignore */ }
   }
   function playerSeek(delta) {
@@ -7127,7 +7132,14 @@ function portalServiceCall(method, params, done, customTimeout) {
       var target = episode;
       if (seconds > 0 && rec.series && it.episodes) {
         for (var i = 0; i < it.episodes.length; i++) {
-          if (String(it.episodes[i].id) === String(rec.episodeId)) { target = it.episodes[i]; break; }
+          if (String(it.episodes[i].id) === String(rec.episodeId)) {
+            target = it.episodes[i];
+            state.detailEpisode = target;
+            var range = Math.floor(i / 20);
+            if (state.screen === 'detail' && state.detailRange !== range) { state.detailRange = range; buildDetail(it); }
+            else if (state.screen === 'detail') { syncDetailEpisodeHighlight(it); }
+            break;
+          }
         }
       }
       pendingResumeAt = seconds;

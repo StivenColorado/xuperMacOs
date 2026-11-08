@@ -61,10 +61,30 @@ function create(length, readRange) {
       if (isAccess(b, at, p + PACKET)) { access(base + p); }
     }
   }
+  /* Reads run a few ranges ahead but are parsed strictly in order, so the
+     playlist reaches the end of the file several times faster. */
+  var CHUNK = Math.floor((2 * 1024 * 1024) / PACKET) * PACKET, AHEAD = 4;
+  var fetchAt = 0, inflight = 0, ready = {}, failed = false;
+  function finish() {
+    x.complete = true;
+    if (!failed && x.current) { x.segments.push({ start: x.current.start, end: x.length - 1, duration: 10 }); }
+    notify();
+  }
   function next() {
-    if (x.offset >= x.length) { x.complete = true; if (x.current) { x.segments.push({ start: x.current.start, end: x.length - 1, duration: 10 }); } notify(); return; }
-    var size = Math.floor((2 * 1024 * 1024) / PACKET) * PACKET, start = x.offset, end = Math.min(x.length - 1, start + size - 1);
-    readRange(start, end, function (err, body) { if (err) { x.complete = true; notify(); return; } parse(body, start); x.offset = end + 1; setTimeout(next, 0); });
+    while (ready[x.offset]) { var body = ready[x.offset]; delete ready[x.offset]; parse(body, x.offset); x.offset += CHUNK; }
+    if (failed || x.offset >= x.length) { if (!x.complete) { finish(); } return; }
+    while (inflight < AHEAD && fetchAt < x.length) {
+      (function (start) {
+        var end = Math.min(x.length - 1, start + CHUNK - 1);
+        inflight++;
+        readRange(start, end, function (err, body) {
+          inflight--;
+          if (err) { failed = true; } else { ready[start] = body; }
+          next();
+        });
+      })(fetchAt);
+      fetchAt += CHUNK;
+    }
   }
   x.start = function () { if (!x.running) { x.running = true; next(); } };
   x.when = function (fn) { x.waiters.push(fn); };
