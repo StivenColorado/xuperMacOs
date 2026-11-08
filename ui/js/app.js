@@ -5650,6 +5650,14 @@ function portalServiceCall(method, params, done, customTimeout) {
 
   function syncDetailEpisodeHighlight(item) {
     if (!detailBottom) { return; }
+    var list = (item && item.episodes) || [];
+    for (var k = 0; k < list.length; k++) {
+      if (state.detailEpisode && list[k].id === state.detailEpisode.id) {
+        var range = Math.floor(k / 20);
+        if (state.detailRange !== range) { state.detailRange = range; buildDetail(item); }
+        break;
+      }
+    }
     var tiles = detailBottom.querySelectorAll('.detail-episode');
     for (var i = 0; i < tiles.length; i++) {
       var on = !!(tiles[i]._ep && state.detailEpisode && tiles[i]._ep.id === state.detailEpisode.id);
