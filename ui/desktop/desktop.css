@@ -25,6 +25,12 @@ html, body, .focusable, button, a, input { cursor: auto !important; }
 .desktop-search-page { margin-left: 18px; padding: 6px 18px; border: 1px solid #62718c; border-radius: 6px; background: #292929; color: #fff; font: 22px 'Segoe UI', sans-serif; }
 .desktop-search-page:disabled { opacity: .4; cursor: default !important; }
 #desktop-back { position: fixed; top: 12px; left: 12px; z-index: 10100; padding: 10px 15px; border: 1px solid #62718c; border-radius: 9px; color: #fff; background: #171c25ed; font: 600 14px 'Segoe UI',sans-serif; box-shadow: 0 3px 16px #0006; }
+#desktop-lock { position: fixed; top: 12px; right: 12px; z-index: 10100; width: 44px; height: 44px; padding: 0; border: 1px solid #62718c; border-radius: 9px; color: #fff; background: #3c3c41e6; box-shadow: 0 3px 16px #0006; }
+#desktop-lock svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#desktop-lock:hover { background: #4f5b78; }
+#desktop-lock.is-locked { opacity: .35; }
+#desktop-lock.is-locked:hover { opacity: 1; }
+#desktop-lock[hidden] { display: none !important; }
 #desktop-back:disabled { opacity: .45; cursor: default !important; }
 #desktop-back[hidden], .desktop .vod-tip[hidden] { display: none !important; }
 .desktop [aria-disabled="true"] { opacity: .4; cursor: not-allowed !important; }

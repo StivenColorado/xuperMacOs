@@ -4593,6 +4593,7 @@ function portalServiceCall(method, params, done, customTimeout) {
   }
 
   function showInfobar() {
+    if (state.controlsLocked && state.screen === 'player') { return; }
     state.infobar = true;
     if (state.playerMode === 'vod') {
       if (playerVodInfo) { playerVodInfo.classList.add('is-active'); }
@@ -4937,7 +4938,6 @@ function portalServiceCall(method, params, done, customTimeout) {
 
   /* Called when a different title is opened, never when zapping episodes. */
   function resetMediaSelection() {
-    resumeAsked = {};
     autoSmoothFallbackKey = '';
     vodCurrentAudioTrack = 0;
     vodAudioChosen = false;
@@ -7077,12 +7077,18 @@ function portalServiceCall(method, params, done, customTimeout) {
   var resumeAsked = {};
   var pendingResumeAt = 0;
 
-  function resumeRecordFor(item, episode) {
+  /* Seasons are separate catalog items ("… T1", "… T2"); progress belongs to the series. */
+  function resumeSeriesKey(title) { return norm(String(title || '').replace(/\s*T\d+\s*$/i, '')); }
+
+  function resumeRecordFor(item) {
     if (!item || !item.id) { return null; }
     var hist = localProfile.history || [];
     var rec = null;
+    var series = isSeriesItem(item), key = resumeSeriesKey(item.title);
     for (var i = 0; i < hist.length; i++) {
-      if (String(hist[i].id) === String(item.id)) { rec = hist[i]; break; }
+      var h = hist[i];
+      var same = series ? (h.series && resumeSeriesKey(h.title) === key) : String(h.id) === String(item.id);
+      if (same && (!rec || (h.updatedAt || 0) > (rec.updatedAt || 0))) { rec = h; }
     }
     if (!rec) { return null; }
     if (rec.series && !rec.episodeId) { return null; }
@@ -7129,14 +7135,29 @@ function portalServiceCall(method, params, done, customTimeout) {
     playUrl(url, { startPosition: at });
   }
 
+  var forcedResume = null;
+  var lastResumeSeries = '';
+
   function startPlayerVideo(item, episode) {
     var it = item || state.playerItem;
-    var rec = window.XUPER_DESKTOP ? resumeRecordFor(it, episode || state.playerEpisode) : null;
-    var key = rec ? rec.id : '';
     pendingResumeAt = 0;
+    if (forcedResume && it && String(forcedResume.id) === String(it.id)) {
+      pendingResumeAt = forcedResume.seconds;
+      forcedResume = null;
+      startPlayerVideoNow(item, episode);
+      return;
+    }
+    var rec = window.XUPER_DESKTOP ? resumeRecordFor(it) : null;
+    var key = it ? (isSeriesItem(it) ? resumeSeriesKey(it.title) : String(it.id)) : '';
+    if (key !== lastResumeSeries) { resumeAsked = {}; lastResumeSeries = key; }
     if (!rec || resumeAsked[key]) { startPlayerVideoNow(item, episode); return; }
     resumeAsked[key] = true;
     askResume(rec, function (seconds) {
+      if (seconds > 0 && String(rec.id) !== String(it.id)) {
+        forcedResume = { id: rec.id, seconds: seconds };
+        openHistoryRecord(rec);
+        return;
+      }
       var target = episode;
       if (seconds > 0 && rec.series && it.episodes) {
         for (var i = 0; i < it.episodes.length; i++) {
@@ -7602,8 +7623,29 @@ function portalServiceCall(method, params, done, customTimeout) {
     button.setAttribute('aria-label', 'Volver a la pantalla anterior');
     button.addEventListener('click', desktopBack);
     document.body.appendChild(button);
+    var lock = el('button', 'desktop-native-control');
+    lock.id = 'desktop-lock';
+    lock.type = 'button';
+    var LOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+    var UNLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg>';
+    function paintLock() {
+      lock.innerHTML = state.controlsLocked ? UNLOCK_SVG : LOCK_SVG;
+      lock.title = state.controlsLocked ? 'Desbloquear controles' : 'Bloquear controles';
+      lock.setAttribute('aria-label', lock.title);
+      lock.classList.toggle('is-locked', !!state.controlsLocked);
+    }
+    lock.addEventListener('click', function () {
+      state.controlsLocked = !state.controlsLocked;
+      if (state.controlsLocked) { hideInfobar(); } else { showInfobar(); }
+      paintLock();
+    });
+    paintLock();
+    document.body.appendChild(lock);
     setInterval(function () {
-      button.hidden = state.screen === 'welcome' || (state.screen === 'player' && !state.infobar && !state.episodeBrowserOpen && !playSettingViewOpen);
+      var inVod = state.screen === 'player' && state.playerMode === 'vod';
+      if (!inVod && state.controlsLocked) { state.controlsLocked = false; paintLock(); }
+      lock.hidden = !inVod || (!state.controlsLocked && !state.infobar);
+      button.hidden = state.screen === 'welcome' || (state.screen === 'player' && (state.controlsLocked || (!state.infobar && !state.episodeBrowserOpen && !playSettingViewOpen)));
       button.disabled = state.screen === 'home' && state.tab === 0 && !dialogAddonsOpen;
     }, 150);
   }
