@@ -4579,3 +4579,4 @@ html.glass #screen-settings, html.glass #screen-detail, html.glass #screen-searc
 .detail-titlewrap { align-items: flex-start; }
 .detail-score { padding-top: 12px; }
 .detail-row { text-overflow: ellipsis; }
+.hs-hero { right: calc(44% + 28px); }

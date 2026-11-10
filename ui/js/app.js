@@ -3810,7 +3810,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     addOptionRow(p, 1132, 'Vista de inicio', ['Última utilizada', 'TV', 'Destacados', 'Películas', 'Series', 'Kids', 'Anime', 'Novelas'],
       'startTab', state.playback.startTab);
     p.style.overflowY = 'auto';
-    p.appendChild(abs(el('div'), 0, 1280, 1, 1));
+    p.appendChild(abs(el('div'), 0, 1340, 1, 1));
     return p;
   }
 
