@@ -367,7 +367,7 @@
           break;
         }
       }
-      if (!foundDetail) { state.detail = VOD[0]; }
+      if (!foundDetail && state.screen !== 'detail' && state.screen !== 'player') { state.detail = VOD[0]; }
     }
     vodApiState.source = source;
     vodApiState.error = null;
@@ -2929,7 +2929,15 @@ function portalServiceCall(method, params, done, customTimeout) {
   }
 
   /* ============================================================ VOD DETAIL */
+  var resumeLock = null;
   function openDetail(item) {
+    if (resumeLock) {
+      if (resumeLock.opening) { resumeLock.itemId = String(item.id); resumeLock.title = norm(item.title || ''); resumeLock.opening = false; }
+      else if (Date.now() < resumeLock.until && String(item.id) !== resumeLock.itemId && norm(item.title || '') !== resumeLock.title) {
+        try { var tr = JSON.parse(localStorage.getItem('xuper_trace') || '[]'); tr.push({ t: Date.now(), blocked: item.title, stack: String(new Error().stack).split('\n').slice(2, 5).join('|') }); localStorage.setItem('xuper_trace', JSON.stringify(tr.slice(-20))); } catch (e) {}
+        return;
+      }
+    }
     stopPlayerVideo();
     state.detail = item;
     state.streamError = '';
@@ -4853,6 +4861,13 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (!force && now - lastHistorySaveAt < 15000) { return; }
     lastHistorySaveAt = now;
     var episode = state.playerEpisode;
+    if (episode && episode.id && item.episodes && item.episodes.length) {
+      var owns = false;
+      for (var e = 0; e < item.episodes.length; e++) {
+        if (String(item.episodes[e].id) === String(episode.id)) { owns = true; break; }
+      }
+      if (!owns) { return; }
+    }
     var key = String(item.id);
     var record = {
       id: key,
@@ -6038,9 +6053,9 @@ function portalServiceCall(method, params, done, customTimeout) {
     restartCurrentPlayback();
   }
 
-  function restartCurrentPlayback() {
+  function restartCurrentPlayback(atSec) {
     if (!playerVideo) return;
-    var curSec = relayBaseUrl ? (relayStartOffset + (playerVideo.currentTime || 0)) : (playerVideo.currentTime || 0);
+    var curSec = atSec > 0 ? atSec : (relayBaseUrl ? (relayStartOffset + (playerVideo.currentTime || 0)) : (playerVideo.currentTime || 0));
     var wasPaused = playerVideo.paused;
     var item = state.playerItem;
     stopPlayerVideo();
@@ -6725,35 +6740,8 @@ function portalServiceCall(method, params, done, customTimeout) {
     relaySeekInFlight = false;
     if (relaySeekWatchdog) { clearTimeout(relaySeekWatchdog); relaySeekWatchdog = null; }
   }
-  /* In Normal mode the HLS index grows while it is being built: a jump beyond
-     the indexed range is held until that point becomes seekable. */
-  var pendingSeek = null;
-  var pendingSeekTimer = null;
-  function clearPendingSeek() {
-    pendingSeek = null;
-    if (pendingSeekTimer) { clearInterval(pendingSeekTimer); pendingSeekTimer = null; }
-  }
-  function tryPendingSeek() {
-    if (!pendingSeek || !playerVideo) { return; }
-    var tl = playerVideo._xuperTimeline, sk = playerVideo.seekable;
-    var end = sk && sk.length ? sk.end(sk.length - 1) : 0;
-    if ((tl && tl.complete) || end >= pendingSeek.t + 1) {
-      var t = pendingSeek.t;
-      clearPendingSeek();
-      try { playerVideo.currentTime = t; } catch (eJump) { /* ignore */ }
-      setPlayerStatus('');
-      var started = playerVideo.play();
-      if (started && started.catch) { started.catch(function () { /* user can resume manually */ }); }
-      return;
-    }
-    if (Date.now() > pendingSeek.until) {
-      clearPendingSeek();
-      setPlayerStatus('No fue posible llegar a ese minuto. Reproduzca desde el inicio o cambie al Modo fluido.');
-      var resumed = playerVideo.play();
-      if (resumed && resumed.catch) { resumed.catch(function () { /* ignore */ }); }
-      setTimeout(function () { if (!state.streamError) { setPlayerStatus(''); } }, 6000);
-    }
-  }
+  /* In Normal mode the HLS index grows while it is being built, so a point
+     beyond it is not reachable yet: the relay (Modo fluido) seeks instantly. */
   function seekWhenIndexed(t) {
     var tl = playerVideo._xuperTimeline, sk = playerVideo.seekable;
     var end = sk && sk.length ? sk.end(sk.length - 1) : 0;
@@ -6761,11 +6749,9 @@ function portalServiceCall(method, params, done, customTimeout) {
       try { playerVideo.currentTime = t; } catch (eNow) { /* ignore */ }
       return;
     }
-    clearPendingSeek();
-    pendingSeek = { t: t, until: Date.now() + 90000 };
-    pendingSeekTimer = setInterval(tryPendingSeek, 1000);
-    try { playerVideo.pause(); } catch (ePause) { /* ignore */ }
-    setPlayerStatus('Preparando el índice del vídeo para continuar en ' + formatTime(t) + '…');
+    state.streamMode = 'smooth';
+    vodUsedAlternative = false;
+    restartCurrentPlayback(t);
   }
   function flushSeek() {
     seekTimer = null;
@@ -6986,7 +6972,6 @@ function portalServiceCall(method, params, done, customTimeout) {
     var useNativeHlsFallback = !!playOptions.nativeHls;
     stopPlayerVideo({ internal: true });
     var attemptSeq = ++vodAttemptSeq;
-    clearPendingSeek();
     vodStarted = false;
     if (state.playerMode === 'vod' && !playOptions.remainPaused) {
       vodStartTimer = setTimeout(function () {
@@ -7057,7 +7042,6 @@ function portalServiceCall(method, params, done, customTimeout) {
     };
     function clearStatus() {
       clearBufferingNotice();
-      if (pendingSeek) { return; }
       setPlayerStatus('');
     }
     playerVideo.onloadeddata = clearStatus;
@@ -7093,7 +7077,6 @@ function portalServiceCall(method, params, done, customTimeout) {
     };
     playerVideo.onplaying = function () {
       vodStarted = true;
-      if (pendingSeek) { try { playerVideo.pause(); } catch (eHold) { /* ignore */ } return; }
       if (vodStartTimer) { clearTimeout(vodStartTimer); vodStartTimer = null; }
       if (state.playerMode === 'vod' && vodUsedAlternative) {
         vodUsedAlternative = false;
@@ -7357,7 +7340,8 @@ function portalServiceCall(method, params, done, customTimeout) {
 
   function resumeFromRecord(rec) {
     shieldClicks();
-    forcedResume = { id: rec.id, seconds: rec.position };
+    forcedResume = { id: rec.id, seconds: Math.max(0, rec.position - 3) };
+    resumeLock = { opening: true, itemId: '', title: '', until: Date.now() + 8000 };
     openHistoryRecord(rec);
   }
 
@@ -7453,7 +7437,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       else if (/^Arrow(Up|Left)$/.test(k)) { e.preventDefault(); order[(at + 2) % 3].focus(); }
     }
     document.addEventListener('keydown', onKey, true);
-    again.addEventListener('click', function () { finish(rec.position); });
+    again.addEventListener('click', function () { finish(Math.max(0, rec.position - 3)); });
     fresh.addEventListener('click', function () { finish(0); });
     cancel.addEventListener('click', function () { finish(null); });
     overlay.addEventListener('mousedown', function (e) { if (e.target === overlay) { finish(null); } });
@@ -7520,6 +7504,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (item) { state.playerItem = item; }
     var it = item || state.playerItem;
     if (it) { restoreSmoothMode(it); }
+    if (pendingResumeAt > 60 && state.streamMode !== 'smooth') { state.streamMode = 'smooth'; }
     stopPlayerVideo();
     if (!it) { return; }
     vodAudioChosen = false;
@@ -7543,7 +7528,7 @@ function portalServiceCall(method, params, done, customTimeout) {
         var epNum = episode ? (episode.number || episode.seriesNumber || '') : '';
         setPlayerStatus(epNum ? ('Cargando capítulo ' + epNum + '…') : 'Cargando capítulo…');
         resolvePlayerStream(it, function (url) {
-          if (url) { playResumable(url); }
+          if (url && state.playerItem === it) { playResumable(url); }
           else if (!state.streamError) { setPlayerStatus('Sin fuente de reproducción'); }
         });
       };
@@ -7558,7 +7543,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       var epNum = episode ? (episode.number || episode.seriesNumber || '') : '';
       setPlayerStatus(epNum ? ('Cargando capítulo ' + epNum + '…') : 'Cargando capítulo…');
       resolvePlayerStream(it, function (url) {
-        if (url) { playResumable(url); }
+        if (url && state.playerItem === it) { playResumable(url); }
         else if (!state.streamError) { setPlayerStatus('Sin fuente de reproducción'); }
       });
       return;
@@ -8490,7 +8475,6 @@ function portalServiceCall(method, params, done, customTimeout) {
     playerVideo.addEventListener('durationchange', updateButtons);
     document.addEventListener('xuper:duration', updateButtons);
     document.addEventListener('xuper:timeline', function () {
-      tryPendingSeek();
       updateButtons();
       if (state.playerMode === 'vod') updateVodProgress(vodPlaybackPosition(), vodPlaybackDuration());
     });
@@ -8576,6 +8560,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       },
       selectTab: function (i) { finishWelcome(); selectTab(i, true); },
       openDetail: function (i) { openDetail(VOD[i] || VOD[0]); },
+      replaceVod: replaceVod,
       openSearch: openSearch,
       openSettings: openSettings,
       openPlayer: function (mode, i) { openPlayer(mode || 'live', VOD[i] || null); },
