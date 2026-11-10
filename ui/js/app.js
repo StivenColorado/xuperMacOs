@@ -1964,7 +1964,10 @@ function portalServiceCall(method, params, done, customTimeout) {
        must not throw the user out of Home before they confirm the choice. */
     if (!def || def.action) { return; }
     var prevPage = TABS[state.tab] ? TABS[state.tab].page : def.page;
+    var wasAdult = inAdultTab();
     state.tab = index;
+    if (wasAdult !== inAdultTab() && shellGenres.length) { shellGenres = []; }
+    refreshSearchScope();
     try { localStorage.setItem('xuper_home_tab', String(index)); } catch (e) { /* optional */ }
     for (var i = 0; i < tabEls.length; i++) {
       tabEls[i].classList.toggle('is-selected', i === index);
@@ -3538,6 +3541,10 @@ function portalServiceCall(method, params, done, customTimeout) {
 
   function openSearch() {
     if (!searchKeyboard) { buildSearch(); }
+    var scopeAdult = inAdultTab();
+    if (state.searchAdult !== scopeAdult && state.searchQuery) { setSearchQuery(''); if (searchInput && searchInput.value !== undefined) { searchInput.value = ''; } }
+    state.searchAdult = scopeAdult;
+    if (searchInput && searchInput.placeholder !== undefined) { searchInput.placeholder = state.searchAdult ? 'Buscar contenido +18' : 'Buscar películas o series'; }
     showScreen('search');
     if (!state.searchQuery) { renderPopularSearch(); }
     setFocus(searchInput);
@@ -3605,14 +3612,16 @@ function portalServiceCall(method, params, done, customTimeout) {
     }
     /* Instant local matches (0ms response) */
     var localMatches = [];
-    for (var i = 0; i < VOD.length; i++) {
-      var tNorm = norm(VOD[i].title || '');
-      var aNorm = VOD[i].alias ? norm(VOD[i].alias) : '';
+    var searchPool = state.searchAdult ? ADULT_ITEMS : VOD;
+    for (var i = 0; i < searchPool.length; i++) {
+      var tNorm = norm(searchPool[i].title || '');
+      var aNorm = searchPool[i].alias ? norm(searchPool[i].alias) : '';
       if (tNorm.indexOf(q) !== -1 || (aNorm && aNorm.indexOf(q) !== -1)) {
-        localMatches.push(VOD[i]);
+        localMatches.push(searchPool[i]);
       }
     }
     renderSearchResults(localMatches);
+    if (state.searchAdult) { return; }
 
     /* Debounced remote portal search (350ms) */
     if (state.searchTimer) { clearTimeout(state.searchTimer); }
@@ -4027,6 +4036,16 @@ function portalServiceCall(method, params, done, customTimeout) {
     var total = el('div', 'history-total', 'Total ');
     total.appendChild(el('span', null, String(records.length)));
     p.appendChild(total);
+    if (records.length) {
+      var clear = el('div', 'history-clear focusable', historyViewTab === 'favs' ? 'Quitar todos' : 'Vaciar historial');
+      clear._activate = function () {
+        if (historyViewTab === 'favs') { state.favs = {}; localProfile.favs = state.favs; }
+        else { localProfile.history = []; }
+        safeLocalWrite(LOCAL_PROFILE_KEY, localProfile);
+        showSettingsPanel(1, true);
+      };
+      p.appendChild(clear);
+    }
     var grid = el('div', 'history-grid scrollable');
     if (!records.length) {
       grid.appendChild(el('div', 'history-grid-empty', historyViewTab === 'favs'
@@ -4045,6 +4064,17 @@ function portalServiceCall(method, params, done, customTimeout) {
           if (historyViewTab === 'history') { card.appendChild(el('div', 'history-progress', progress)); }
           card.appendChild(el('div', 'history-card-title', record.title || 'Contenido'));
           card._activate = function () { openHistoryRecord(record); };
+          var del = el('div', 'history-del', '×');
+          del.title = historyViewTab === 'favs' ? 'Quitar de favoritos' : 'Quitar del historial';
+          del.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            var rid = String(record.id);
+            if (historyViewTab === 'favs') { delete state.favs[rid]; localProfile.favs = state.favs; }
+            else { localProfile.history = (localProfile.history || []).filter(function (h) { return String(h.id) !== rid; }); }
+            safeLocalWrite(LOCAL_PROFILE_KEY, localProfile);
+            showSettingsPanel(1, true);
+          });
+          card.appendChild(del);
           grid.appendChild(card);
         })(records[i]);
       }
@@ -8156,7 +8186,8 @@ function portalServiceCall(method, params, done, customTimeout) {
   }
   var GENRE_ES = { 'adult': 'Adultos', 'action': 'Acción', 'adventure': 'Aventura', 'animation': 'Animación', 'anime': 'Anime', 'biography': 'Biografía', 'cartoon': 'Dibujos animados', 'comedy': 'Comedia', 'crime': 'Crimen', 'documentary': 'Documental', 'drama': 'Drama', 'family': 'Familia', 'fantasy': 'Fantasía', 'history': 'Historia', 'horror': 'Terror', 'kids': 'Infantil', 'music': 'Música', 'musical': 'Musical', 'mystery': 'Misterio', 'news': 'Noticias', 'reality': 'Reality', 'romance': 'Romance', 'sci-fi': 'Ciencia ficción', 'science fiction': 'Ciencia ficción', 'sport': 'Deportes', 'sports': 'Deportes', 'thriller': 'Suspenso', 'war': 'Bélica', 'western': 'Wéstern', 'soap': 'Telenovela', 'talk': 'Entrevistas', 'tv movie': 'Película de TV', 'war & politics': 'Bélica y política', 'action & adventure': 'Acción y aventura', 'sci-fi & fantasy': 'Ciencia ficción y fantasía', 'kids & family': 'Infantil y familiar' };
   function genreEs(name) { return GENRE_ES[String(name).toLowerCase()] || name; }
-  var shellGenres = [], refreshFilter = function () {}, refreshBrand = function () {};
+  var shellGenres = [], refreshFilter = function () {}, refreshBrand = function () {}, refreshSearchScope = function () {};
+  function inAdultTab() { return !!(TABS[state.tab] && TABS[state.tab].adult && parental.adultOn); }
   function setShellGenres(list) {
     shellGenres = list;
     for (var pi = 0; pi < pages.length; pi++) { if (pages[pi] && pages[pi]._render) { pages[pi]._render(); } }
@@ -8333,6 +8364,12 @@ function portalServiceCall(method, params, done, customTimeout) {
     var search = el('div', 'hs-search focusable');
     search.innerHTML = UI_ICONS.search + '<span>Buscar películas o series</span>';
     search._activate = openSearch;
+    refreshSearchScope = function () {
+      var span = search.querySelector('span');
+      if (span) { span.textContent = inAdultTab() ? 'Buscar contenido +18' : 'Buscar películas o series'; }
+      refreshFilter();
+    };
+    refreshSearchScope();
     var filter = el('div', 'hs-filter focusable');
     var pop = el('div', 'hs-filter-pop');
     var draft = [];
@@ -8361,8 +8398,9 @@ function portalServiceCall(method, params, done, customTimeout) {
       clear(pop);
       pop.style.left = filter.offsetLeft + 'px';
       var count = {};
-      for (var i = 0; i < VOD.length; i++) {
-        var gs = VOD[i].genres || [];
+      var filterPool = inAdultTab() ? ADULT_ITEMS : VOD;
+      for (var i = 0; i < filterPool.length; i++) {
+        var gs = filterPool[i].genres || [];
         for (var g = 0; g < gs.length; g++) { if (gs[g] && gs[g] !== 'Sin clasificar') { count[gs[g]] = (count[gs[g]] || 0) + 1; } }
       }
       var groups = {}, total = {};
