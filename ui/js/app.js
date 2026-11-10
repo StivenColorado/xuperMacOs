@@ -6719,6 +6719,43 @@ function portalServiceCall(method, params, done, customTimeout) {
     relaySeekInFlight = false;
     if (relaySeekWatchdog) { clearTimeout(relaySeekWatchdog); relaySeekWatchdog = null; }
   }
+  /* In Normal mode the HLS index grows while it is being built: a jump beyond
+     the indexed range is held until that point becomes seekable. */
+  var pendingSeek = null;
+  var pendingSeekTimer = null;
+  function clearPendingSeek() {
+    pendingSeek = null;
+    if (pendingSeekTimer) { clearInterval(pendingSeekTimer); pendingSeekTimer = null; }
+  }
+  function tryPendingSeek() {
+    if (!pendingSeek || !playerVideo) { return; }
+    var tl = playerVideo._xuperTimeline, sk = playerVideo.seekable;
+    var end = sk && sk.length ? sk.end(sk.length - 1) : 0;
+    if ((tl && tl.complete) || end >= pendingSeek.t + 1) {
+      var t = pendingSeek.t;
+      clearPendingSeek();
+      try { playerVideo.currentTime = t; } catch (eJump) { /* ignore */ }
+      setPlayerStatus('');
+      return;
+    }
+    if (Date.now() > pendingSeek.until) {
+      clearPendingSeek();
+      setPlayerStatus('No fue posible llegar a ese minuto. Reproduzca desde el inicio o cambie al Modo fluido.');
+      setTimeout(function () { if (!state.streamError) { setPlayerStatus(''); } }, 6000);
+    }
+  }
+  function seekWhenIndexed(t) {
+    var tl = playerVideo._xuperTimeline, sk = playerVideo.seekable;
+    var end = sk && sk.length ? sk.end(sk.length - 1) : 0;
+    if (!tl || tl.kind !== 'hls' || tl.complete || end >= t + 1) {
+      try { playerVideo.currentTime = t; } catch (eNow) { /* ignore */ }
+      return;
+    }
+    clearPendingSeek();
+    pendingSeek = { t: t, until: Date.now() + 90000 };
+    pendingSeekTimer = setInterval(tryPendingSeek, 1000);
+    setPlayerStatus('Preparando el índice del vídeo para continuar en ' + formatTime(t) + '…');
+  }
   function flushSeek() {
     seekTimer = null;
     if (!playerVideo || !seekPending) { seekPending = 0; return; }
@@ -6744,8 +6781,8 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (dur > 0 && t > dur - 1) { t = dur - 1; }
     var tl = playerVideo._xuperTimeline, sk = playerVideo.seekable;
     if (tl && tl.kind === 'hls' && !tl.complete && sk && sk.length && t > sk.end(sk.length - 1) + 1) {
-      setPlayerStatus('Preparando el índice del vídeo: ese punto aún no está disponible. Intente nuevamente en unos segundos.');
-      setTimeout(function () { if (!state.streamError) { setPlayerStatus(''); } }, 4000);
+      seekWhenIndexed(t);
+      return;
     }
     try { playerVideo.currentTime = t; } catch (eSeek) { /* ignore */ }
   }
@@ -6938,6 +6975,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     var useNativeHlsFallback = !!playOptions.nativeHls;
     stopPlayerVideo({ internal: true });
     var attemptSeq = ++vodAttemptSeq;
+    clearPendingSeek();
     vodStarted = false;
     if (state.playerMode === 'vod' && !playOptions.remainPaused) {
       vodStartTimer = setTimeout(function () {
@@ -7008,13 +7046,14 @@ function portalServiceCall(method, params, done, customTimeout) {
     };
     function clearStatus() {
       clearBufferingNotice();
+      if (pendingSeek) { return; }
       setPlayerStatus('');
     }
     playerVideo.onloadeddata = clearStatus;
     playerVideo.oncanplay = function () { releaseRelaySeek(); clearStatus(); };
     playerVideo.onloadedmetadata = function () {
       if (playOptions.startPosition > 0) {
-        try { playerVideo.currentTime = playOptions.startPosition; } catch (eStart) { /* not seekable yet */ }
+        seekWhenIndexed(playOptions.startPosition);
         playOptions.startPosition = 0;
       }
       clearStatus();
@@ -8321,6 +8360,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     playerVideo.addEventListener('durationchange', updateButtons);
     document.addEventListener('xuper:duration', updateButtons);
     document.addEventListener('xuper:timeline', function () {
+      tryPendingSeek();
       updateButtons();
       if (state.playerMode === 'vod') updateVodProgress(vodPlaybackPosition(), vodPlaybackDuration());
     });

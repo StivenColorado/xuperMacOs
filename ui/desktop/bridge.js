@@ -25,6 +25,25 @@
       else window.__xuper.show(action);
     });
   }
+  // Called by the main process on window blur/focus and from the View menu (it runs with a user gesture).
+  var pipAuto = false;
+  window.__xuperPip = function (mode) {
+    var video = document.getElementById('player-video');
+    var fail = function (e) { return mode + ': ' + (e && e.name ? e.name + ' ' + (e.message || '') : 'rechazado'); };
+    if (!video || !document.pictureInPictureEnabled) return Promise.resolve(mode + ': no disponible');
+    if (mode === 'leave') {
+      var was = pipAuto && document.pictureInPictureElement;
+      pipAuto = false;
+      return was ? document.exitPictureInPicture().then(function () { return ''; }, fail) : Promise.resolve('');
+    }
+    if (document.pictureInPictureElement) {
+      return mode === 'toggle' ? document.exitPictureInPicture().then(function () { return ''; }, fail) : Promise.resolve('');
+    }
+    if (video.readyState < 1 || (mode === 'enter' && (video.paused || video.ended))) {
+      return Promise.resolve(mode === 'enter' ? '' : mode + ': sin vídeo cargado (estado ' + video.readyState + ')');
+    }
+    return video.requestPictureInPicture().then(function () { pipAuto = mode === 'enter'; return ''; }, fail);
+  };
   // Default to the integrated compatibility player, preserving a later user choice.
   try {
     if (!localStorage.getItem('xuper_global_playback_v1')) {

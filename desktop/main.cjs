@@ -19,6 +19,11 @@ let fullscreenRequested = false;
 let glassActive = false;
 const appearanceFile = () => path.join(app.getPath('userData'), 'appearance.json');
 const readGlass = () => { try { return JSON.parse(fs.readFileSync(appearanceFile(), 'utf8')).glass === true; } catch { return false; } };
+const pipFile = () => path.join(app.getPath('userData'), 'pip.json');
+let autoPip = true;
+const pip = (mode) => windowRef?.webContents.executeJavaScript('window.__xuperPip&&window.__xuperPip(' + JSON.stringify(mode) + ')', true)
+  .then((reason) => { if (reason) try { fs.appendFileSync(path.join(app.getPath('userData'), 'pip.log'), new Date().toISOString() + ' ' + reason + '\n'); } catch { /* diagnostic only */ } })
+  .catch(() => {});
 const mac = process.platform === 'darwin';
 // Acrylic needs Windows 11 (build 22000+); older Windows keeps the solid window.
 const glassSupported = mac || (process.platform === 'win32' && Number(require('node:os').release().split('.')[2]) >= 22000);
@@ -115,6 +120,9 @@ async function start() {
   windowRef.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('xuper://app/')) event.preventDefault();
   });
+  try { autoPip = JSON.parse(fs.readFileSync(pipFile(), 'utf8')).auto !== false; } catch { /* default on */ }
+  windowRef.on('blur', () => { if (autoPip) pip('enter'); });
+  windowRef.on('focus', () => pip('leave'));
   windowRef.once('ready-to-show', () => windowRef.show());
   // The green button or Esc on macOS leaves fullscreen without our toggle.
   windowRef.on('enter-full-screen', () => { fullscreenRequested = true; });
@@ -137,6 +145,11 @@ async function start() {
     ] },
     { label: 'Ver', submenu: [
       { label: 'Pantalla completa', accelerator: mac ? 'Ctrl+Cmd+F' : 'F11', click: toggleFullscreen },
+      { label: 'Imagen en imagen', accelerator: 'CmdOrCtrl+Shift+P', click: () => pip('toggle') },
+      { label: 'Imagen en imagen automática al cambiar de aplicación', type: 'checkbox', checked: autoPip, click: (item) => {
+        autoPip = item.checked;
+        try { fs.writeFileSync(pipFile(), JSON.stringify({ auto: autoPip })); } catch { /* best effort */ }
+      } },
       { label: 'Volver', accelerator: 'Alt+Left', click: () => action('back') },
       { label: 'Recargar', accelerator: 'CmdOrCtrl+R', click: () => windowRef.reload() }
     ] },
