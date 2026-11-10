@@ -435,7 +435,9 @@
           rail.classList.remove('is-collapsed');
           var railBg = document.querySelector('.home-sidebar-bg');
           if (railBg) { railBg.classList.add('is-on'); }
+          $('screen-home').classList.add('is-rail-open');
         }
+        syncRailWide();
       }
     }
     if (searchKeyboard) { buildSearch(); if (state.searchQuery) { runSearch(); } }
@@ -529,12 +531,6 @@ window.addEventListener('online', function () {
   setPlayerStatus('Conexión recuperada, reanudando…');
   setTimeout(function () { if (inVodPlayer()) { restartCurrentPlayback(); } }, 1500);
 });
-document.addEventListener('xuper:playback-timeout', function () {
-  if (!navigator.onLine && inVodPlayer()) { waitForConnection(); return; }
-  if (state.playerMode === 'vod' && (state.screen === 'detail' || state.screen === 'player')) {
-    vodFailure('el vídeo', 'no empezó a reproducirse en 30 segundos. Prueba de nuevo o cambia entre Normal y Modo Fluido');
-  }
-});
 function rememberCdnProbe(kind, payload) {
   try {
     if (!payload) { return; }
@@ -557,7 +553,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     done(error ? describeServiceError(error) : error, payload);
   }
   callTimer = setTimeout(function () {
-    finish('El servicio de la TV no respondió en ' + Math.round(timeoutMs / 1000) + ' s. Cierra y vuelve a abrir la aplicación.', null);
+    finish('El servicio de la TV no respondió en ' + Math.round(timeoutMs / 1000) + ' s. Cierre y vuelva a abrir la aplicación.', null);
   }, timeoutMs + 1000);
   /* webOSTV.js defines webOS.service.request even in a plain browser; without
      the native bridge it only reports an error, so the desktop harness must
@@ -895,16 +891,44 @@ function portalServiceCall(method, params, done, customTimeout) {
      The APK builds this list from its backend, so the icon artwork is not a
      drawable in the APK; these glyphs are reconstructions of the observed
      shapes (documented in DIFERENCIAS_PENDIENTES.md). */
+  /* One stroke-based icon set (24px grid, 2px round strokes) shared by the rail,
+     the status bar, the detail buttons and the search keyboard. */
+  function ico(body) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
+  }
   var TAB_ICONS = {
-    tv: '<svg viewBox="0 0 33 33"><rect x="3.5" y="7" width="26" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M11 24.5v3h11v-3" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>',
-    thumb: '<svg viewBox="0 0 33 33"><path d="M12 15.5V28H7.6A2.6 2.6 0 0 1 5 25.4v-7.3a2.6 2.6 0 0 1 2.6-2.6H12z" fill="currentColor"/><path d="M14 15.6l4.3-9.2a2.2 2.2 0 0 1 4 1.6V13h5.6a2.9 2.9 0 0 1 2.8 3.6l-2 9A3.4 3.4 0 0 1 25.4 28H14z" fill="currentColor"/></svg>',
-    film: '<svg viewBox="0 0 33 33"><circle cx="16.5" cy="16.5" r="11.5" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="16.5" cy="16.5" r="2.4" fill="currentColor"/><circle cx="16.5" cy="9.5" r="2.1" fill="currentColor"/><circle cx="16.5" cy="23.5" r="2.1" fill="currentColor"/><circle cx="9.5" cy="16.5" r="2.1" fill="currentColor"/><circle cx="23.5" cy="16.5" r="2.1" fill="currentColor"/></svg>',
-    strip: '<svg viewBox="0 0 33 33"><rect x="4" y="7" width="25" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9 7v19M24 7v19" stroke="currentColor" stroke-width="1.8"/><rect x="5.6" y="9" width="2.4" height="2.6" fill="currentColor"/><rect x="5.6" y="15.2" width="2.4" height="2.6" fill="currentColor"/><rect x="5.6" y="21.4" width="2.4" height="2.6" fill="currentColor"/><rect x="25" y="9" width="2.4" height="2.6" fill="currentColor"/><rect x="25" y="15.2" width="2.4" height="2.6" fill="currentColor"/><rect x="25" y="21.4" width="2.4" height="2.6" fill="currentColor"/></svg>',
-    kids: '<svg viewBox="0 0 33 33"><circle cx="8.6" cy="8.6" r="4" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="24.4" cy="8.6" r="4" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="16.5" cy="18" r="9.6" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="13" cy="17" r="1.5" fill="currentColor"/><circle cx="20" cy="17" r="1.5" fill="currentColor"/><ellipse cx="16.5" cy="21.6" rx="2.4" ry="1.7" fill="currentColor"/></svg>',
-    anime: '<svg viewBox="0 0 33 33"><circle cx="8.5" cy="9" r="4.5" fill="currentColor"/><circle cx="24.5" cy="9" r="4.5" fill="currentColor"/><path d="M16.5 9c5.8 0 10.5 4.6 10.5 10.3 0 5.7-4.7 9.7-10.5 9.7S6 25 6 19.3C6 13.6 10.7 9 16.5 9z" fill="currentColor"/><circle cx="12.5" cy="18" r="1.6" fill="#0b0b0b"/><circle cx="20.5" cy="18" r="1.6" fill="#0b0b0b"/><ellipse cx="16.5" cy="23" rx="3" ry="2" fill="#0b0b0b"/></svg>',
-    compass: '<svg viewBox="0 0 33 33"><circle cx="16.5" cy="16.5" r="11.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M22 11l-3.2 7.8L11 22l3.2-7.8z" fill="currentColor"/></svg>',
-    novel: '<svg viewBox="0 0 33 33"><path d="M5 6.5h9.5c2.2 0 3.7 1 4.5 2.3.8-1.3 2.3-2.3 4.5-2.3H28v20h-5.5c-2.1 0-3.4.6-4.5 1.8-1.1-1.2-2.4-1.8-4.5-1.8H5z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M18 9v19" stroke="currentColor" stroke-width="2.2"/></svg>',
-    history: '<svg viewBox="0 0 33 33"><circle cx="16.5" cy="17" r="10.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16.5 10.5V17l5 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M8 7v6h6" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>'
+    tv: ico('<rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M9 20h6"/>'),
+    thumb: ico('<path d="M7 11v9H4.5A1.5 1.5 0 0 1 3 18.5v-6A1.5 1.5 0 0 1 4.5 11H7z"/><path d="M7 11l4-7.5a2 2 0 0 1 3.5 1.4V10h4.2a2 2 0 0 1 2 2.4l-1.3 6.2A2 2 0 0 1 17.4 20H7"/>'),
+    film: ico('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 8l2-4h14l2 4M8 4l-2 4M13 4l-2 4M18 4l-2 4"/>'),
+    strip: ico('<rect x="3" y="9" width="18" height="11" rx="2"/><path d="M6 6h12M8 3h8"/>'),
+    kids: ico('<circle cx="12" cy="13.5" r="6.5"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="6.5" r="2.5"/><path d="M9.6 13.2h.01M14.4 13.2h.01M9.8 16.3c1.3 1 3.1 1 4.4 0"/>'),
+    anime: ico('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z"/>'),
+    compass: ico('<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'),
+    novel: ico('<path d="M3 5.5h5.5A3.5 3.5 0 0 1 12 9a3.5 3.5 0 0 1 3.5-3.5H21V19h-5.5A3.5 3.5 0 0 0 12 22a3.5 3.5 0 0 0-3.5-3H3z"/><path d="M12 9v13"/>'),
+    mail: ico('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7l8 6 8-6"/>'),
+    history: ico('<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4v4.5H8M12 8v4.5l3 1.8"/>')
+  };
+  var UI_ICONS = {
+    fullscreen: ico('<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>'),
+    language: ico('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 14h4M13 14h4M7 10h2M11 10h6"/>'),
+    star: ico('<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L12 16.9l-5.3 2.8 1.1-5.9-4.3-4.1 5.9-.8z"/>'),
+    starOn: ico('<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L12 16.9l-5.3 2.8 1.1-5.9-4.3-4.1 5.9-.8z" fill="currentColor"/>'),
+    bell: ico('<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
+    bellOn: ico('<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z" fill="currentColor"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
+    quality: ico('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/>'),
+    search: ico('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
+    filter: ico('<path d="M4 6h16M7 12h10M10 18h4"/>'),
+    person: ico('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.6-4 3.6-6.3 7.5-6.3s6.9 2.3 7.5 6.3"/>'),
+    trash: ico('<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/><path d="M10 11v6M14 11v6"/>'),
+    volume: ico('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.3a8 8 0 0 1 0 11.4"/>'),
+    chevron: ico('<path d="M9 6l6 6-6 6"/>'),
+    close: ico('<path d="M6 6l12 12M18 6L6 18"/>'),
+    settings: ico('<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'),
+    chevronDown: ico('<path d="M6 9l6 6 6-6"/>'),
+    volumeOff: ico('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>'),
+    play: ico('<path d="M8 5.5v13l10-6.5z" fill="currentColor"/>'),
+    pause: ico('<path d="M8 5.5v13M16 5.5v13" stroke-width="3"/>'),
+    backspace: ico('<path d="M8.5 5h11A1.5 1.5 0 0 1 21 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-11L3 12z"/><path d="M11 9.5l5 5M16 9.5l-5 5"/>')
   };
 
   var TABS = [
@@ -924,9 +948,9 @@ function portalServiceCall(method, params, done, customTimeout) {
     { id: 'history', label: 'Mi lista' },
     { id: 'share', label: 'Compartir APP' },
     { id: 'parent', label: 'Bloqueo' },
-    { id: 'playback', label: 'Configuración global' },
+    { id: 'playback', label: 'Reproducción' },
     { id: 'netdiag', label: 'Diagnóstico' },
-    { id: 'feedback', label: 'Ayuda y Feedback' },
+    { id: 'feedback', label: 'Ayuda' },
     { id: 'about', label: 'Sobre nosotros' }
   ];
 
@@ -977,7 +1001,9 @@ function portalServiceCall(method, params, done, customTimeout) {
       subLang: 0,
       size: 0,
       style: 0,
-      subtitle: true
+      subtitle: true,
+      glass: 0,
+      startTab: 0
     },
     crOn: false,
     favs: {}
@@ -1116,7 +1142,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       } else if (er.bottom > br.bottom) {
         box.scrollTop += (er.bottom - br.bottom) + 12;
       }
-      if (box.scrollWidth > box.clientWidth + 1) {
+      if (box.scrollWidth > box.clientWidth + 1 && getComputedStyle(box).overflowX !== 'hidden') {
         if (er.left < br.left) {
           box.scrollLeft -= (br.left - er.left) + 12;
         } else if (er.right > br.right) {
@@ -1137,21 +1163,31 @@ function portalServiceCall(method, params, done, customTimeout) {
     state.focus = node;
     node.classList.add('is-focused');
     if (node._onFocus) { node._onFocus(); }
+    if (hoverPreviewFocus) { hoverPreviewFocus(node); }
     renderPlaySettingRowFocus();
     /* The tab rail expands while it holds focus and collapses to icons as soon
        as the content takes focus (observed on the running app). */
     var rail = $('home-tabs');
     if (rail && state.screen === 'home') {
       var inRail = closest(node, '.home-tabs');
-      rail.classList.toggle('is-expanded', !!inRail);
+      rail.classList.toggle('is-expanded', !!inRail && !pointerFocus);
       rail.classList.toggle('is-collapsed', !inRail);
       var railBg = document.querySelector('.home-sidebar-bg');
       if (railBg) { railBg.classList.toggle('is-on', !!inRail); }
       var homeScreen = $('screen-home');
       if (homeScreen) { homeScreen.classList.toggle('is-rail-open', !!inRail); }
+      syncRailWide();
     }
     if (!silent) { reveal(node); }
     schedulePosterMemoryPass();
+  }
+
+  var pointerFocus = false;
+  function syncRailWide() {
+    var rail = $('home-tabs'), scr = $('screen-home');
+    if (!rail || !scr) { return; }
+    var c = rail.classList;
+    scr.classList.toggle('is-rail-wide', (c.contains('is-hover') && !c.contains('is-dismissed')) || c.contains('is-expanded'));
   }
 
   function firstIn(container) {
@@ -1286,6 +1322,8 @@ function portalServiceCall(method, params, done, customTimeout) {
       }
       if (playSettingViewOpen) {
         closePlaySettingView();
+        if (state.infobar) { hideInfobar(); }
+        if (state.vodInfobarVisible) { hideVodInfobar(); }
         return;
       }
       if (state.channelsOpen) {
@@ -1343,6 +1381,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       return;
     }
     if (state.screen === 'home') {
+      if (window.XUPER_DESKTOP) { return; }
       if (state.tab !== 0) {
         selectTab(0, true);
         if (tabEls[0]) { setFocus(tabEls[0]); }
@@ -1374,6 +1413,14 @@ function portalServiceCall(method, params, done, customTimeout) {
     var k = e.keyCode || e.which;
     var key = e.key || '';
     var handled = true;
+
+    /* Embedded preview shortcuts: M mutes, Space pauses (desktop only). */
+    if (miniControls && state.screen === 'detail' && $('screen-player').classList.contains('is-mini') &&
+        !dialogPlaySettingsOpen && (key === 'm' || key === 'M' || k === 32)) {
+      if (k === 32) { miniControls.pause(); } else { miniControls.mute(); }
+      if (e.preventDefault) { e.preventDefault(); }
+      return;
+    }
 
     /* Back buttons */
     var isBack = (k === 461 || k === 27 || k === 8 || key === 'Back' || key === 'GoBack' || key === 'Escape');
@@ -1413,7 +1460,7 @@ function portalServiceCall(method, params, done, customTimeout) {
         if (e.stopPropagation) { e.stopPropagation(); }
         return;
       }
-      back();
+      if (!(window.XUPER_DESKTOP && state.screen === 'home')) { back(); }
       if (e.preventDefault) { e.preventDefault(); }
       if (e.stopPropagation) { e.stopPropagation(); }
       return;
@@ -1673,22 +1720,18 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (welcomeTimer) { clearInterval(welcomeTimer); welcomeTimer = null; }
     if (!homeBuilt) { buildHome(); }
     showScreen('home');
-    selectTab(0, false);
-    setFocus(liveFocus);
-    /* The first launch shows the full tab labels even though the video holds
-       focus; the rail collapses on the first focus change. */
-    var rail = $('home-tabs');
-    if (rail) { rail.classList.add('is-expanded'); rail.classList.remove('is-collapsed'); }
-    var railBg = document.querySelector('.home-sidebar-bg');
-    if (railBg) { railBg.classList.add('is-on'); }
-    var homeScreen = $('screen-home');
-    if (homeScreen) { homeScreen.classList.add('is-rail-open'); }
+    startOnSavedTab();
   }
 
   /* =================================================================== HOME */
   var pageDefs = [buildLivePage, buildFeaturedPage, buildMoviesPage, buildSeriesPage,
                   buildKidsPage, buildAnimePage, buildNovelsPage, buildExplorePage];
   var pagesBuilt = {};
+  if (window.XUPER_DESKTOP) {
+    pageDefs = [buildLivePage, shellPage(['destacado'], 'Destacados', 'Títulos destacados'), shellPage(['pelicula'], 'Películas', 'Más películas'),
+                shellPage(['serie'], 'Series', 'Más series'), shellPage(['infantil', 'kids'], 'Kids', 'Más contenido infantil'), shellPage(['anime'], 'Anime', 'Anime y animación'),
+                shellPage(['novela', 'telenovela'], 'Novelas', 'Más novelas'), buildExplorePage];
+  }
 
   function ensurePageBuilt(idx) {
     if (pagesBuilt[idx] || !pages[idx] || !pageDefs[idx]) { return; }
@@ -1723,7 +1766,6 @@ function portalServiceCall(method, params, done, customTimeout) {
     var host = $('home-tabs');
     clear(host);
     host.classList.add('scrollable');
-    host.classList.add('is-expanded');
     tabEls = [];
     for (var i = 0; i < TABS.length; i++) {
       var item = el('div', 'tab-item focusable');
@@ -1760,14 +1802,14 @@ function portalServiceCall(method, params, done, customTimeout) {
           if (dir === 'up') {
             if (idx > 0 && tabEls[idx - 1]) {
               setFocus(tabEls[idx - 1]);
-              selectTab(idx - 1, false);
+              if (!window.XUPER_DESKTOP) { selectTab(idx - 1, false); }
             }
             return true;
           }
           if (dir === 'down') {
             if (idx < tabEls.length - 1 && tabEls[idx + 1]) {
               setFocus(tabEls[idx + 1]);
-              selectTab(idx + 1, false);
+              if (!window.XUPER_DESKTOP) { selectTab(idx + 1, false); }
             }
             return true;
           }
@@ -1808,15 +1850,15 @@ function portalServiceCall(method, params, done, customTimeout) {
        profile.  The record shortcut and message bell are intentionally not
        shown here; history lives under Mi lista. */
     var defs = [
-      { cls: 'search', icon: 'assets/original/home/icon_notify_search.png', small: true },
-      { cls: 'filter', icon: 'assets/original/search/icon_category_filter_n.png', small: true },
-      { cls: 'personal', icon: 'assets/original/home/icon_notify_personal.png', small: true }
+      { cls: 'search', icon: 'search', small: true },
+      { cls: 'filter', icon: 'filter', small: true },
+      { cls: 'personal', icon: 'person', small: true }
     ];
     for (var i = 0; i < defs.length; i++) {
       var d = defs[i];
       var item = el('div', 'notify-item focusable ' + d.cls + (d.small ? ' is-small' : ''));
       var nn = el('div', 'n-normal');
-      nn.style.backgroundImage = 'url(' + d.icon + ')';
+      nn.innerHTML = UI_ICONS[d.icon];
       item.appendChild(nn);
       if (d.cls === 'personal') {
         item._activate = function () { openSettings(); };
@@ -1824,7 +1866,7 @@ function portalServiceCall(method, params, done, customTimeout) {
         item._activate = function () { openSearch(); };
       } else {
         item.setAttribute('aria-disabled', 'true');
-        item.title = 'Filtros no disponibles en esta versión. Usa la búsqueda por título.';
+        item.title = 'Filtros no disponibles en esta versión. Utilice la búsqueda por título.';
       }
       notifyEl.appendChild(item);
     }
@@ -1852,6 +1894,18 @@ function portalServiceCall(method, params, done, customTimeout) {
     t.textContent = h + ':' + pad2(m) + ' ' + ap;
   }
 
+  function startOnSavedTab() {
+    var saved = 3;
+    try {
+      var raw = parseInt(localStorage.getItem('xuper_home_tab'), 10);
+      if (raw >= 0 && TABS[raw] && !TABS[raw].action) { saved = raw; }
+    } catch (e) { /* storage unavailable: Series is the default */ }
+    if (state.playback.startTab > 0 && TABS[state.playback.startTab - 1]) { saved = state.playback.startTab - 1; }
+    selectTab(saved, false);
+    var f = saved === 0 ? liveFocus : firstIn(pages[TABS[saved].page]);
+    if (f) { setFocus(f); }
+  }
+
   function selectTab(index, focusContent) {
     var def = TABS[index];
     /* Action rows are opened with OK/Right. Merely moving through the rail
@@ -1859,6 +1913,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (!def || def.action) { return; }
     var prevPage = TABS[state.tab] ? TABS[state.tab].page : def.page;
     state.tab = index;
+    try { localStorage.setItem('xuper_home_tab', String(index)); } catch (e) { /* optional */ }
     for (var i = 0; i < tabEls.length; i++) {
       tabEls[i].classList.toggle('is-selected', i === index);
     }
@@ -1933,12 +1988,18 @@ function portalServiceCall(method, params, done, customTimeout) {
     var viewH = window.innerHeight || 1080;
     for (var i = 0; i < imgs.length; i++) {
       var img = imgs[i];
-      var tile = closest(img, '.poster, .bento');
+      var tile = closest(img, '.poster, .bento, .hs-art');
       var r = tile && tile.getBoundingClientRect ? tile.getBoundingClientRect() : null;
       var near = posterBelongsToVisiblePage(img) && r &&
         r.bottom > -420 && r.top < viewH + 420 && r.right > -320 && r.left < viewW + 320;
       if (near) {
         if (!img.getAttribute('src')) {
+          img.style.display = '';
+          img.src = img.getAttribute('data-poster-src');
+        } else if (img.style.display === 'none' && !img._retried) {
+          /* One retry per image after a transient load error; never a burst. */
+          img._retried = true;
+          img.removeAttribute('src');
           img.style.display = '';
           img.src = img.getAttribute('data-poster-src');
         }
@@ -2522,7 +2583,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (installedBox) {
       clear(installedBox);
       if (!saved.length) {
-        installedBox.appendChild(el('div', 'da-installed-empty', 'No hay addons personalizados instalados aún. Instala una lista recomendada arriba o escribe una URL.'));
+        installedBox.appendChild(el('div', 'da-installed-empty', 'No hay listas personalizadas instaladas. Seleccione una lista recomendada o ingrese una URL.'));
       } else {
         for (var i = 0; i < saved.length; i++) {
           (function (ad, idx) {
@@ -2556,7 +2617,7 @@ function portalServiceCall(method, params, done, customTimeout) {
         var inp = $('da-custom-url');
         var url = inp ? (inp.value || '').trim() : '';
         if (!url || !/^https?:\/\//i.test(url)) {
-          alert('Por favor introduce una URL válida (http:// o https://)');
+          alert('Ingrese una URL válida (http:// o https://).');
           return;
         }
         addCustomBtn.textContent = 'Descargando…';
@@ -2691,14 +2752,17 @@ function portalServiceCall(method, params, done, customTimeout) {
   function appendCatalogGrid(page, items, startY, titleText) {
     if (!items || !items.length) { return; }
     var y = startY || 860;
+    var x0 = window.XUPER_DESKTOP ? 40 : 192;
     var sub = el('div', 'kids-subtitle', titleText || 'Catálogo');
-    abs(sub, 192, y, 1249, 40);
+    abs(sub, x0, y, 1249, 40);
     page.appendChild(sub);
     y += 50;
 
-    var colW = 276;
-    var colH = 390;
-    var maxCols = 6;
+    /* Desktop: seven columns fill the 1784 px panel; the panel is scaled as a whole while the sidebar is expanded. */
+    var colW = window.XUPER_DESKTOP ? 244 : 276;
+    var colH = window.XUPER_DESKTOP ? 362 : 390;
+    var pw = window.XUPER_DESKTOP ? 230 : 250, ph = window.XUPER_DESKTOP ? 332 : 360;
+    var maxCols = window.XUPER_DESKTOP ? 7 : 6;
     var cursor = 0;
     var more = null;
     if (window.XUPER_DESKTOP) {
@@ -2715,11 +2779,11 @@ function portalServiceCall(method, params, done, customTimeout) {
       for (; cursor < limit; cursor++) {
         var col = cursor % maxCols;
         var row = Math.floor(cursor / maxCols);
-        page.appendChild(makePoster(items[cursor], 192 + col * colW, y + row * colH, 250, 360, { gold: true }));
+        page.appendChild(makePoster(items[cursor], x0 + col * colW, y + row * colH, pw, ph, { gold: true }));
       }
       if (more) {
-        abs(more, 192, y + Math.ceil(cursor / maxCols) * colH + 15, 1600, 74);
-        more.textContent = cursor < items.length ? 'Ver más · ' + cursor + ' de ' + items.length : 'Has visto los ' + items.length + ' títulos';
+        abs(more, x0, y + Math.ceil(cursor / maxCols) * colH + 15, 1600, 74);
+        more.textContent = cursor < items.length ? 'Ver más · ' + cursor + ' de ' + items.length : 'Se muestran los ' + items.length + ' títulos';
         more.disabled = cursor >= items.length;
       }
       schedulePosterMemoryPass();
@@ -2925,6 +2989,11 @@ function portalServiceCall(method, params, done, customTimeout) {
     screen.classList.toggle('is-synopsis-open', open);
     var more = document.querySelector('.detail-more');
     if (more) { more.textContent = open ? 'Menos' : 'Más'; }
+    /* The expanded text pushes the button row and the lower block down instead of covering them. */
+    var syn = screen.querySelector('.detail-synopsis');
+    var extra = open && syn ? Math.max(0, syn.offsetHeight - 74) : 0;
+    if (detailButtons) { detailButtons.style.top = (540 + extra) + 'px'; }
+    if (detailBottom) { detailBottom.style.top = (610 + extra) + 'px'; }
   }
 
   function buildDetail(item) {
@@ -3008,29 +3077,34 @@ function portalServiceCall(method, params, done, customTimeout) {
     /* player window 765x430 at right 80 / top 50. */
     clear(detailPlayer);
     detailPlayer.classList.add('focusable');
+    var art = item.landscape || item.backdrop || item.poster;
+    detailPlayer.style.backgroundImage = art ? 'url("' + art + '")' : '';
+    $('screen-detail').classList.remove('is-synopsis-open');
+    detailButtons.style.top = '';
+    detailBottom.style.top = '';
     detailPlayer._activate = function () { expandToFullscreen(item, state.detailEpisode); };
     detailPlayer._onMove = function () { return false; };
 
     /* buttons 276x68, gap 30 */
     var btnDefs = [
-      { icon: 'icon_detail_fullscreen.png', label: 'Pantalla completa', kind: 'fullscreen' },
-      { icon: 'icon_detail_subtitle_audio.png', label: 'Idioma', kind: 'language' },
-      { icon: 'icon_detail_favorite.png', label: 'Favorito', kind: 'favorite' }
+      { icon: 'fullscreen', label: 'Pantalla completa', kind: 'fullscreen' },
+      { icon: 'language', label: 'Idioma', kind: 'language' },
+      { icon: 'star', label: 'Favorito', kind: 'favorite' }
     ];
     if (isSeriesItem(item)) {
-      btnDefs.push({ icon: 'icon_detail_subscribe.png', label: 'Notificaciones', kind: 'subscribe' });
+      btnDefs.push({ icon: 'bell', label: 'Notificaciones', kind: 'subscribe' });
     }
     for (var b = 0; b < btnDefs.length; b++) {
       var btn = el('div', 'detail-btn focusable');
-      var ico = el('img');
-      ico.src = 'assets/original/vod/' + btnDefs[b].icon;
-      ico.alt = '';
-      btn.appendChild(ico);
+      var icoBox = el('span', 'detail-ico');
+      icoBox.innerHTML = UI_ICONS[btnDefs[b].icon];
+      btn.appendChild(icoBox);
       btn.appendChild(el('span', null, btnDefs[b].label));
       btn._kind = btnDefs[b].kind;
       if (btnDefs[b].kind === 'favorite' && state.favs[String(item.id)]) {
         btn.classList.add('is-selected');
-        btn.querySelector('span').textContent = 'En favoritos';
+        btn.querySelector('span:last-child').textContent = 'En favoritos';
+        icoBox.innerHTML = UI_ICONS.starOn;
       }
       if (window.XUPER_DESKTOP && btnDefs[b].kind === 'subscribe') {
         btn.setAttribute('aria-disabled', 'true');
@@ -3043,21 +3117,21 @@ function portalServiceCall(method, params, done, customTimeout) {
           else if (kind === 'favorite') {
             var enabled = toggleFavorite(it);
             this.classList.toggle('is-selected', enabled);
-            var label = this.querySelector('span');
+            var label = this.querySelector('span:last-child');
             if (label) { label.textContent = enabled ? 'En favoritos' : 'Favorito'; }
+            this.querySelector('.detail-ico').innerHTML = enabled ? UI_ICONS.starOn : UI_ICONS.star;
           } else if (kind === 'subscribe') {
-            var img = this.querySelector('img');
-            var on = img.src.indexOf('subscribed') === -1;
-            img.src = 'assets/original/vod/icon_detail_' + (on ? 'subscribed' : 'subscribe') + '.png';
+            var on = !this.classList.contains('is-selected');
+            this.classList.toggle('is-selected', on);
+            this.querySelector('.detail-ico').innerHTML = on ? UI_ICONS.bellOn : UI_ICONS.bell;
           }
         };
       })(btnDefs[b].kind, item);
       detailButtons.appendChild(btn);
     }
     var modeBtn = el('div', 'detail-btn focusable');
-    var modeIcon = el('img');
-    modeIcon.src = 'assets/original/vod/icon_detail_quality.png';
-    modeIcon.alt = '';
+    var modeIcon = el('span', 'detail-ico');
+    modeIcon.innerHTML = UI_ICONS.quality;
     modeBtn.appendChild(modeIcon);
     var modeLabel = el('span', null, state.streamMode === 'smooth' ? 'Modo fluido: Sí' : 'Modo fluido: No');
     modeBtn.appendChild(modeLabel);
@@ -3172,6 +3246,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     }
 
     detailBottom.appendChild(seasonPopup);
+    reveal(seasonPopup);
     var focusedChild = seasonPopup.children[state.detailSeason] || seasonPopup.children[0];
     if (focusedChild) { setFocus(focusedChild); }
   }
@@ -3184,9 +3259,10 @@ function portalServiceCall(method, params, done, customTimeout) {
 
     /* Season dropdown button (flChoose / llSeanson) */
     if (isSeriesItem(item)) {
-      var seasonBtn = el('div', 'detail-season focusable');
-      abs(seasonBtn, 80, 42, 280, 53);
-      seasonBtn.appendChild(el('span', 'season-text', detailSeasonLabel(item)));
+      var single = !item.seasons || item.seasons.length < 2;
+      var seasonBtn = el('div', 'detail-season focusable' + (single ? ' is-single' : ''));
+      abs(seasonBtn, 80, 42, single ? 300 : 280, 53);
+      seasonBtn.appendChild(el('span', 'season-text', single ? 'Temporada única' : detailSeasonLabel(item)));
       var arrow = el('img', 'season-arrow');
       arrow.src = 'assets/original/vod/ic_down_icon.png';
       arrow.alt = '▼';
@@ -3206,7 +3282,7 @@ function portalServiceCall(method, params, done, customTimeout) {
         (function (idx) {
           var tab = el('div', 'detail-range focusable' + (idx === state.detailRange ? ' is-selected' : ''),
                        (ranges[idx].start + 1) + '-' + ranges[idx].end);
-          abs(tab, idx * 160, 0, 150, 46);
+          abs(tab, idx * 140, 0, 130, 46);
           tab._activate = function () { selectDetailRange(idx, item); };
           rangeRow.appendChild(tab);
         })(i);
@@ -3223,7 +3299,7 @@ function portalServiceCall(method, params, done, customTimeout) {
         (function (ep, index) {
           var isPlaying = state.detailEpisode && (state.detailEpisode.id === ep.id || state.detailEpisode === ep);
           var tile = el('div', 'detail-episode focusable' + (isPlaying ? ' is-playing' : ''));
-          abs(tile, index * 160, 0, 150, 65);
+          abs(tile, index * 88, 0, 80, 60);
           var numText = (ep.number !== undefined && ep.number !== null) ? String(ep.number) : String(e + 1);
           tile.appendChild(el('span', 'ep-num', numText));
           tile._ep = ep;
@@ -3240,7 +3316,7 @@ function portalServiceCall(method, params, done, customTimeout) {
        episode selector, so the poster row is clipped by the screen edge. */
     var relatedTop = hasEpisodes ? 240 : 25;
     var gridTop = hasEpisodes ? 290 : 91;
-    var heading = el('div', 'detail-related', 'Quizás te guste');
+    var heading = el('div', 'detail-related', 'También le puede interesar');
     abs(heading, 80, relatedTop, 400, 44);
     detailBottom.appendChild(heading);
 
@@ -3252,7 +3328,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       for (var s = 0; s < VOD.length; s++) { if (VOD[s] === item) { seed = s; break; } }
     }
     var start = (seed * 3) % Math.max(1, VOD.length - 6);
-    for (var r = 0; r < 8; r++) {
+    for (var r = 0; r < 14; r++) {
       var rel = VOD[(start + r) % VOD.length];
       if (!rel) { continue; }
       var cell = el('div', 'cell');
@@ -3322,9 +3398,12 @@ function portalServiceCall(method, params, done, customTimeout) {
       var act = el('div', 'kb-action focusable ' + actionDefs[a].cls);
       act.style.width = actionDefs[a].w + 'px';
       if (actionDefs[a].cls === 'go') {
-        act.textContent = 'Busca';
+        act.textContent = 'Buscar';
       } else {
-        act.appendChild(el('div', 'ico'));
+        var actIco = el('div', 'ico');
+        if (actionDefs[a].cls === 'switch') { actIco.textContent = '123'; }
+        else { actIco.innerHTML = actionDefs[a].cls === 'clear' ? UI_ICONS.trash : UI_ICONS.backspace; }
+        act.appendChild(actIco);
       }
       act._kind = actionDefs[a].cls;
       act._activate = (function (kind) {
@@ -3381,6 +3460,10 @@ function portalServiceCall(method, params, done, customTimeout) {
     abs(cell, (index % 5) * 246, Math.floor(index / 5) * 437, 246, 437);
     cell.appendChild(makePoster(item, 0, 0, 222, 329, { gold: true }));
     cell.appendChild(el('div', 's-name', item.title));
+    var meta = [];
+    if (item.year && item.year !== '—') { meta.push(item.year); }
+    if (item.score && item.score !== '—') { meta.push('★ ' + item.score); }
+    if (meta.length) { cell.appendChild(el('div', 's-meta', meta.join(' · '))); }
     return cell;
   }
 
@@ -3702,8 +3785,8 @@ function portalServiceCall(method, params, done, customTimeout) {
     addOptionRow(p, 416, 'Audio preferido', ['Español', 'Portugués', 'Inglés'],
       'audio', state.playback.audio);
 
-    p.appendChild(abs(el('div', 'sp-hr'), 0, 535, 1498, 1));
-    p.appendChild(el('div', 'sp-subtitle-h', 'Subtitulos'));
+    p.appendChild(abs(el('div', 'sp-hr'), 0, 535, 1446, 1));
+    p.appendChild(el('div', 'sp-subtitle-h', 'Subtítulos'));
     var sw = el('div', 'sp-switch focusable ' + (state.playback.subtitle ? 'on' : 'off'));
     sw._activate = function () {
       state.playback.subtitle = !state.playback.subtitle;
@@ -3718,6 +3801,12 @@ function portalServiceCall(method, params, done, customTimeout) {
     addOptionRow(p, 793, 'Tamaño', ['Normal', 'Grande', 'Pequeño'],
       'size', state.playback.size);
     addStyleRow(p, 906);
+    addOptionRow(p, 1019, 'Apariencia', ['Sólida', 'Translúcida'],
+      'glass', state.playback.glass);
+    addOptionRow(p, 1132, 'Vista de inicio', ['Última utilizada', 'TV', 'Destacados', 'Películas', 'Series', 'Kids', 'Anime', 'Novelas'],
+      'startTab', state.playback.startTab);
+    p.style.overflowY = 'auto';
+    p.appendChild(abs(el('div'), 0, 1280, 1, 1));
     return p;
   }
 
@@ -3738,10 +3827,12 @@ function portalServiceCall(method, params, done, customTimeout) {
           /* A deliberate global choice supersedes temporary per-title
              overrides from this session. */
           smoothModeByTitle = {};
+          safeLocalWrite(STREAM_MODE_KEY, smoothModeByTitle);
           if (state.playerItem) { restoreSmoothMode(state.playerItem); }
         } else {
           state.playback[this._group] = this._index;
         }
+        if (this._group === 'glass') { applyAppearance(true); }
         applyGlobalPlaybackPreferences();
         saveGlobalPlayback();
         var opts = panel.querySelectorAll('.pb-opt');
@@ -3800,17 +3891,17 @@ function portalServiceCall(method, params, done, customTimeout) {
     avatar.innerHTML = SETTINGS_MENU_ICONS.profile;
     p.appendChild(avatar);
     p.appendChild(el('div', 'account-number', localProfile.id));
-    p.appendChild(el('div', 'account-type', 'Perfil local de este televisor'));
+    p.appendChild(el('div', 'account-type', 'Perfil local de este equipo'));
     var summary = el('div', 'account-card');
-    summary.appendChild(el('div', 'account-card-title', 'Tu cuenta está lista'));
-    summary.appendChild(el('div', 'account-card-text', 'Las preferencias, el historial y el capítulo que estabas viendo se guardan automáticamente en este TV.'));
+    summary.appendChild(el('div', 'account-card-title', 'Perfil activo'));
+    summary.appendChild(el('div', 'account-card-text', 'Las preferencias, el historial y el capítulo en curso se guardan automáticamente en este equipo.'));
     p.appendChild(summary);
     var goHistory = el('div', 'account-history-btn focusable', 'Ver mi lista');
     goHistory._activate = function () { showSettingsPanel(1, true); };
     p.appendChild(goHistory);
     var privacy = el('div', 'account-card account-card-small');
     privacy.appendChild(el('div', 'account-card-title', 'Sin registro ni contraseña'));
-    privacy.appendChild(el('div', 'account-card-text', 'Este perfil no envía tus datos a ningún servidor.'));
+    privacy.appendChild(el('div', 'account-card-text', 'Este perfil no envía datos personales a ningún servidor.'));
     p.appendChild(privacy);
     return p;
   }
@@ -3819,8 +3910,8 @@ function portalServiceCall(method, params, done, customTimeout) {
     var p = el('div', 'settings-panel history-panel');
     var tabs = el('div', 'history-tabs');
     var tabDefs = [
-      { id: 'history', label: 'Historia' },
-      { id: 'favs', label: 'Mi favoritos' }
+      { id: 'history', label: 'Historial' },
+      { id: 'favs', label: 'Favoritos' }
     ];
     for (var t = 0; t < tabDefs.length; t++) {
       (function (tab) {
@@ -3848,11 +3939,13 @@ function portalServiceCall(method, params, done, customTimeout) {
     var total = el('div', 'history-total', 'Total ');
     total.appendChild(el('span', null, String(records.length)));
     p.appendChild(total);
-    var grid = el('div', 'history-grid');
+    var grid = el('div', 'history-grid scrollable');
     if (!records.length) {
-      grid.appendChild(el('div', 'history-grid-empty', 'No hay títulos para mostrar todavía.'));
+      grid.appendChild(el('div', 'history-grid-empty', historyViewTab === 'favs'
+        ? 'No hay títulos en favoritos. Marque un título como favorito desde su ficha.'
+        : 'No hay elementos en su historial. Reproduzca un título para registrarlo aquí.'));
     } else {
-      for (var i = 0; i < records.length && i < 15; i++) {
+      for (var i = 0; i < records.length; i++) {
         (function (record) {
           var card = el('div', 'history-card focusable');
           var img = document.createElement('img');
@@ -3860,7 +3953,7 @@ function portalServiceCall(method, params, done, customTimeout) {
           img.alt = '';
           img.src = record.poster || 'assets/original/common/bg_placehoder_vertical.png';
           card.appendChild(img);
-          var progress = record.series ? ('Ya miró hasta ' + (record.episodeNumber ? ('epis. ' + record.episodeNumber) : 'un episodio')) : ('Ya miró hasta ' + formatTime(record.position || 0));
+          var progress = record.series ? ('Visto hasta ' + (record.episodeNumber ? ('episodio ' + record.episodeNumber) : 'un episodio')) : ('Visto hasta ' + formatTime(record.position || 0));
           card.appendChild(el('div', 'history-progress', progress));
           card.appendChild(el('div', 'history-card-title', record.title || 'Contenido'));
           card._activate = function () { openHistoryRecord(record); };
@@ -3875,7 +3968,7 @@ function portalServiceCall(method, params, done, customTimeout) {
   function buildSharePanel() {
     var p = panelBase('Compartir APP');
     p.appendChild(el('div', 'sp-hr'));
-    p.appendChild(el('div', 'share-copy', 'Para compartir la aplicación, copia el ZIP completo. Los favoritos y el historial de tu perfil permanecen en este equipo.'));
+    p.appendChild(el('div', 'share-copy', 'Para compartir la aplicación, copie el paquete ZIP completo. Los favoritos y el historial del perfil permanecen en este equipo.'));
     return p;
   }
 
@@ -3904,6 +3997,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     var p = el('div', 'settings-panel');
     p.appendChild(el('div', 'pl-title', 'Configuraciones del Control Parental'));
     p.appendChild(el('div', 'pl-tip', window.XUPER_DESKTOP ? 'Control parental no disponible en esta versión. No se aplica ningún bloqueo por PIN.' : 'Ingrese la contraseña de cuatro dígitos e ingrese viendo el programa de bloqueo.'));
+    if (window.XUPER_DESKTOP) { return p; }
     p.appendChild(el('div', 'pl-label', 'Contraseña inicial:'));
     var boxes = el('div', 'pl-boxes');
     for (var i = 0; i < 4; i++) {
@@ -3924,13 +4018,13 @@ function portalServiceCall(method, params, done, customTimeout) {
 
   function buildFeedbackPanel() {
     var p = el('div', 'settings-panel');
-    p.appendChild(el('div', 'fb-title', 'Ayuda y Feedback'));
+    p.appendChild(el('div', 'fb-title', 'Ayuda y comentarios'));
     p.appendChild(el('div', 'fb-hr'));
     p.appendChild(el('div', 'fb-contact',
       'Si tiene alguna duda, puede ponerse en contacto con nosotros a través de los siguientes medios:'));
     p.appendChild(el('div', 'fb-qr-note', 'Escanee el código QR para enviar sugerencias o comentarios.'));
     if (window.XUPER_DESKTOP) {
-      p.querySelector('.fb-contact').textContent = 'Abre Diagnóstico para comprobar la conexión y generar un reporte del problema.';
+      p.querySelector('.fb-contact').textContent = 'Abra Diagnóstico para verificar la conexión y generar un reporte del problema.';
       p.querySelector('.fb-qr-note').textContent = 'El reporte no se envía automáticamente.';
     }
     var qr = el('div', 'fb-qr');
@@ -3946,7 +4040,7 @@ function portalServiceCall(method, params, done, customTimeout) {
   function buildUpgradePanel() {
     var p = el('div', 'settings-panel');
     p.appendChild(el('div', 'sp-title plain', 'Settings'));
-    p.appendChild(abs(el('div', 'sp-hr soft'), 0, 165, 1498, 1));
+    p.appendChild(abs(el('div', 'sp-hr soft'), 0, 165, 1446, 1));
 
     var cache = el('div', 'sp-card');
     abs(cache, 30, 198, 1360, 461);
@@ -3979,16 +4073,14 @@ function portalServiceCall(method, params, done, customTimeout) {
   function buildAboutPanel() {
     var p = el('div', 'settings-panel');
     p.appendChild(el('div', 'sp-title plain', 'Sobre nosotros'));
-    p.appendChild(abs(el('div', 'sp-hr soft'), 0, 165, 1498, 1));
+    p.appendChild(abs(el('div', 'sp-hr soft'), 0, 165, 1446, 1));
     p.appendChild(el('div', 'sp-about-body',
       'Xuper TV se dedica a ofrecer a los usuarios una amplia variedad de recursos de alta calidad. ' +
-      'Aquí encontrarás miles de películas, series, animes y canales en vivo, todo reunido en un solo lugar. ' +
-      'Brindamos una experiencia estable, diversa y siempre actualizada, además de contenidos gratuitos para disfrutar.'));
-    p.appendChild(el('div', 'sp-about-port', 'Adaptación para Windows y macOS · base pública de CristiancoDEV'));
+      'Encontrará miles de películas, series, animes y canales en vivo reunidos en un solo lugar. ' +
+      'Ofrecemos una experiencia estable, diversa y actualizada, con contenidos gratuitos a su disposición.'));
     var mail = el('div', 'sp-about-mail');
-    var ico = el('img');
-    ico.src = 'assets/original/settings/vod_email_icon.png';
-    ico.alt = '';
+    var ico = el('span', 'sp-mail-ico');
+    ico.innerHTML = UI_ICONS.mail;
     mail.appendChild(ico);
     mail.appendChild(el('span', null, 'escuchamos-tv@outlook.com'));
     p.appendChild(mail);
@@ -4028,19 +4120,19 @@ function portalServiceCall(method, params, done, customTimeout) {
       case 'ok':
         return { cls: 'ok', text: 'La conexión está bien: el catálogo y los servidores de vídeo responden.' };
       case 'dns-distinto':
-        return { cls: 'warn', text: 'Tu operador devuelve direcciones distintas a las reales (bloqueo por DNS). La app ya las esquiva sola.' };
+        return { cls: 'warn', text: 'El operador devuelve direcciones distintas a las reales (bloqueo por DNS). La aplicación las evita automáticamente.' };
       case 'dns-local-falla':
-        return { cls: 'warn', text: 'Tu operador bloquea el DNS del televisor (no devuelve estos dominios). La app ya lo esquiva con su DNS seguro.' };
+        return { cls: 'warn', text: 'El operador bloquea el DNS del equipo (no devuelve estos dominios). La aplicación lo evita con su DNS seguro.' };
       case 'doh-sin-respuesta':
-        return { cls: 'bad', text: 'El DNS seguro no devolvió respuesta. Revisa la conexión del televisor.' };
+        return { cls: 'bad', text: 'El DNS seguro no devolvió respuesta. Verifique la conexión del equipo.' };
       case 'doh-bloqueado':
         return { cls: 'bad', text: 'La red bloquea el DNS seguro (Cloudflare y Google por HTTPS).' };
       case 'sin-salida':
         return { cls: 'bad', text: 'Los servidores no aceptan la conexión desde esta red.' };
       case 'algun-servidor':
-        return { cls: 'warn', text: 'Un servidor de vídeo no respondió (suele rotar). El resto del catálogo sí responde: vuelve a analizar.' };
+        return { cls: 'warn', text: 'Un servidor de vídeo no respondió (suele rotar). El resto del catálogo responde: analice nuevamente.' };
       case 'incompleto':
-        return { cls: 'warn', text: 'La prueba no terminó: la TV no recibió respuesta de ningún servidor a tiempo. Vuelve a analizar; si se repite, apaga y enciende la TV.' };
+        return { cls: 'warn', text: 'La prueba no finalizó: no se recibió respuesta de ningún servidor a tiempo. Analice nuevamente; si se repite, reinicie el equipo.' };
       case 'servicio-sin-respuesta':
         return { cls: 'bad', text: 'El servicio de fondo no respondió. El reporte indica si fue el servicio completo o solo el diagnóstico.' };
       default:
@@ -4144,7 +4236,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       summaryInfo = {
         cls: 'bad',
         text: 'El DNS responde bien, pero ' + broken + ' no se pueden abrir: ' +
-          'tu operador bloquea las direcciones de vídeo (bloqueo por IP/SNI). ' +
+          'el operador bloquea las direcciones de vídeo (bloqueo por IP/SNI). ' +
           'Ese bloqueo no se arregla desde la app; hace falta una VPN en el router.'
       };
       summary.textContent = summaryInfo.text;
@@ -4152,7 +4244,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     }
 
     if (report.partial && summaryInfo.cls !== 'bad') {
-      summary.textContent += ' (La prueba no terminó a tiempo: vuelve a analizar.)';
+      summary.textContent += ' (La prueba no finalizó a tiempo: analice nuevamente.)';
     }
 
     if (netdiagEnv) {
@@ -4211,7 +4303,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     }
     lines.push('');
     lines.push('Privacidad: este reporte no incluye enlaces, tokens, cabeceras ni historial.');
-    lines.push('Toma una foto de esta pantalla y envíala al soporte.');
+    lines.push('Capture esta pantalla y envíela al soporte.');
     return lines.join('\n');
   }
 
@@ -4234,7 +4326,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     var report = el('div', 'dg-report', buildSupportReport(netdiagState.report));
     list.appendChild(report);
     summary.className = 'dg-summary ok';
-    summary.textContent = 'Reporte listo. Toma una foto de esta pantalla y envíala al soporte.';
+    summary.textContent = 'Reporte generado. Capture esta pantalla y envíela al soporte.';
   }
 
   function runNetdiag(button, summary, list) {
@@ -4248,7 +4340,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     netdiagState.error = null;
     button.textContent = 'Analizando…';
     summary.className = 'dg-summary';
-    summary.textContent = 'Consultando el DNS del televisor, el DNS seguro y los servidores…';
+    summary.textContent = 'Consultando el DNS del equipo, el DNS seguro y los servidores…';
     clear(list);
     /* The list must never look empty while the test runs: some TVs take a while
        and "nothing happened" is the report we keep getting. */
@@ -4295,7 +4387,7 @@ function portalServiceCall(method, params, done, customTimeout) {
        back if the service never answers at all. */
     var slowTimer = setTimeout(function () {
       if (!netdiagState.running || netdiagState.runId !== runId) { return; }
-      summary.textContent = 'Analizando… tu red está respondiendo lento, espera un momento.';
+      summary.textContent = 'Analizando… la red responde con lentitud; espere un momento.';
     }, 9000);
     var guardTimer = setTimeout(function () {
       if (!netdiagState.running || netdiagState.runId !== runId) { return; }
@@ -4335,7 +4427,7 @@ function portalServiceCall(method, params, done, customTimeout) {
         } else if (/exist|not found|no disponible/i.test(errMsg)) {
           summary.textContent = 'El servicio de fondo no está instalado en la TV. Reinstala la app usando el instalador .bat';
         } else if (/timeout|tiempo|espera/i.test(errMsg)) {
-          summary.textContent = 'Tiempo de espera agotado. La conexión es muy lenta o el DNS de tu operador no responde.';
+          summary.textContent = 'Tiempo de espera agotado. La conexión es muy lenta o el DNS del operador no responde.';
         } else {
           summary.textContent = 'No se pudo ejecutar la prueba (' + (errMsg || 'el servicio no respondió') + ').';
         }
@@ -4349,21 +4441,21 @@ function portalServiceCall(method, params, done, customTimeout) {
   function buildNetdiagPanel() {
     var p = panelBase('Diagnóstico de red');
     p.appendChild(el('div', 'dg-note',
-      'Comprueba si tu operador de internet está bloqueando los servidores de XuperTV. ' +
-      'La app ya usa un DNS seguro (DNS-over-HTTPS) para evitarlo; esta prueba solo lo muestra.'));
+      'Comprueba si el operador de internet está bloqueando los servidores de XuperTV. ' +
+      'La aplicación utiliza un DNS seguro (DNS-over-HTTPS) para evitarlo; esta prueba solo lo muestra.'));
     p.appendChild(abs(el('div', 'sp-hr'), 0, 216, 1478, 1));
 
     var button = el('div', 'dg-btn focusable', 'Analizar red');
     abs(button, 52, 242, 330, 66);
     var reportButton = el('div', 'dg-btn dg-report-btn focusable', 'Generar reporte');
     abs(reportButton, 400, 242, 330, 66);
-    var summary = el('div', 'dg-summary', 'Pulsa "Analizar red" para empezar.');
+    var summary = el('div', 'dg-summary', 'Seleccione "Analizar red" para iniciar la comprobación.');
     abs(summary, 750, 242, 676, 66);
 
     var head = el('div', 'dg-head');
     abs(head, 52, 336, 1380, 40);
     head.appendChild(el('span', 'dg-host', 'Dominio'));
-    head.appendChild(el('span', 'dg-local', 'DNS del televisor'));
+    head.appendChild(el('span', 'dg-local', 'DNS del equipo'));
     head.appendChild(el('span', 'dg-state', 'Estado'));
     head.appendChild(el('span', 'dg-ip', 'Dirección real (DNS seguro)'));
 
@@ -4375,7 +4467,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     netdiagEnv = envLine;
 
     var foot = el('div', 'dg-foot',
-      'Si el estado dice "Bloqueado", tu operador está interceptando el nombre del servidor, pero la app ya conecta por la dirección real. ' +
+      'Si el estado indica "Bloqueado", el operador está interceptando el nombre del servidor, pero la aplicación conecta por la dirección real. ' +
       'El reproductor Normal y el Modo Fluido usan este mismo DNS seguro. ' +
       'Si el vídeo sigue sin abrir con la conexión en verde, el bloqueo es por dirección: hace falta un túnel (VPN local).');
     abs(foot, 52, 872, 1380, 150);
@@ -4499,7 +4591,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       var durationTarget = state.playerEpisode || state.playerItem;
       durationNote.hidden = !!knownDuration;
       durationNote.textContent = durationTarget && durationTarget._durationPending ?
-        'Obteniendo duración… Puedes usar −10 s y +10 s.' : 'Duración no disponible. Puedes usar −10 s y +10 s.';
+        'Obteniendo duración… Puede utilizar −10 s y +10 s.' : 'Duración no disponible. Puede utilizar −10 s y +10 s.';
     }
     if (window.XUPER_DESKTOP && !knownDuration) {
       vodTimeTotal.textContent = '--:--:--';
@@ -4684,6 +4776,34 @@ function portalServiceCall(method, params, done, customTimeout) {
 
   function globalSubtitleStyle() {
     return ['white', 'yellow', 'black'][Number(state.playback.style) || 0] || 'white';
+  }
+
+  /* Glass needs a translucent window, which Electron fixes at creation: the
+     class follows the real window, the preference takes effect on restart. */
+  function showToast(text) {
+    var n = el('div', 'xuper-toast', text);
+    document.body.appendChild(n);
+    setTimeout(function () { if (n.parentNode) { n.parentNode.removeChild(n); } }, 5000);
+  }
+  var glassWindow = false;
+  var glassSupported = true;
+  function applyAppearance(fromChoice) {
+    document.documentElement.classList.toggle('glass', glassWindow);
+    if (!fromChoice || !window.desktop || !window.desktop.glass) { return; }
+    if (state.playback.glass === 1 && !glassSupported) {
+      showToast('La apariencia translúcida requiere Windows 11. Se mantiene la apariencia sólida.');
+      return;
+    }
+    window.desktop.glass(state.playback.glass === 1).then(function (restart) {
+      if (restart) { showToast('Reinicie Xuper Desktop para aplicar la apariencia seleccionada.'); }
+    });
+  }
+  if (window.desktop && window.desktop.info) {
+    window.desktop.info().then(function (i) {
+      glassWindow = !!(i && i.glass);
+      glassSupported = !i || i.glassSupported !== false;
+      applyAppearance(false);
+    });
   }
 
   function applyGlobalPlaybackPreferences() {
@@ -4903,7 +5023,8 @@ function portalServiceCall(method, params, done, customTimeout) {
   /* "Modo fluido" is a per-title preference: turning it on for one movie must
      not leak into the next one, while a series keeps it across its episodes
      (same series id). */
-  var smoothModeByTitle = {};
+  var STREAM_MODE_KEY = 'xuper.streamModeByTitle';
+  var smoothModeByTitle = safeLocalRead(STREAM_MODE_KEY, {}) || {};
   /* Stops an automatic Normal -> Fluido retry from looping if FFmpeg itself
      cannot open a particular title. Cleared when the viewer opens a title. */
   var autoSmoothFallbackKey = '';
@@ -4933,7 +5054,13 @@ function portalServiceCall(method, params, done, customTimeout) {
   function setSmoothMode(item, on) {
     var key = smoothModeKey(item);
     state.streamMode = on ? 'smooth' : 'normal';
-    if (key) { smoothModeByTitle[key] = !!on; }
+    if (key) {
+      delete smoothModeByTitle[key];
+      smoothModeByTitle[key] = !!on;
+      var keys = Object.keys(smoothModeByTitle);
+      while (keys.length > 300) { delete smoothModeByTitle[keys.shift()]; }
+      safeLocalWrite(STREAM_MODE_KEY, smoothModeByTitle);
+    }
   }
 
   /* Called when a different title is opened, never when zapping episodes. */
@@ -5412,7 +5539,7 @@ function portalServiceCall(method, params, done, customTimeout) {
         if (ep.number) { tag.push('E' + ep.number); }
         peSub.textContent = 'Reproduciendo ' + tag.join(' ') + ' · ' + episodeDisplayTitle(item, ep);
       } else {
-        peSub.textContent = 'Elige un episodio';
+        peSub.textContent = 'Seleccione un episodio';
       }
     }
     if (peSeasonLabel) {
@@ -5885,7 +6012,7 @@ function portalServiceCall(method, params, done, customTimeout) {
         audioTrackSwitchUntil = Date.now() + 5000;
         setPlayerStatus('Idioma cambiado');
       } else {
-        setPlayerStatus('Este reproductor no permite cambiar audio en Normal. Usa Modo Fluido para esa pista.');
+        setPlayerStatus('Este reproductor no permite cambiar audio en Normal. Utilice el Modo Fluido para esa pista.');
       }
       return;
     }
@@ -5922,6 +6049,31 @@ function portalServiceCall(method, params, done, customTimeout) {
       }
     });
   }
+
+  function vodStartFailed(reason, seq) {
+    if (state.playerMode !== 'vod' || !state.playerItem) { return; }
+    if (seq !== undefined && seq !== vodAttemptSeq) { return; }
+    if (vodStarted || vodHandledSeq === vodAttemptSeq) { return; }
+    vodHandledSeq = vodAttemptSeq;
+    if (!navigator.onLine) { waitForConnection(); return; }
+    var k = smoothModeKey(state.playerItem) + '|' + ((state.playerEpisode && state.playerEpisode.id) || '');
+    if (autoSmoothFallbackKey !== k) {
+      autoSmoothFallbackKey = k;
+      vodUsedAlternative = true;
+      var toSmooth = state.streamMode !== 'smooth';
+      state.streamMode = toSmooth ? 'smooth' : 'normal';
+      restartCurrentPlayback();
+      setPlayerStatus(toSmooth ? 'Reintentando en Modo fluido…' : 'Reintentando en modo Normal…');
+      return;
+    }
+    var msg = 'No fue posible iniciar el vídeo en modo Normal ni en Modo fluido. Intente nuevamente en unos minutos.';
+    lastVodAttempt = { phase: 'el vídeo', status: 'error', error: msg };
+    state.streamError = msg;
+    stopPlayerVideo();
+    state.streamError = msg;
+    setPlayerStatus(msg);
+  }
+  document.addEventListener('xuper:hls-fatal', function () { vodStartFailed('hls'); });
 
   function buildPlayer() {
     playerStage = $('player-stage');
@@ -6223,8 +6375,8 @@ function portalServiceCall(method, params, done, customTimeout) {
 
     var menu = el('div', 'pc-menu');
     menu.appendChild(el('div', 'ic'));
-    menu.appendChild(el('div', 'l1', 'Presione [OK] para reproducir'));
-    menu.appendChild(el('div', 'l2', '(Arriba: Categorías · OK: Filtrar)'));
+    menu.appendChild(el('div', 'l1', window.XUPER_DESKTOP ? 'Haga clic en un canal para reproducirlo' : 'Presione [OK] para reproducir'));
+    menu.appendChild(el('div', 'l2', window.XUPER_DESKTOP ? 'Flecha arriba: categorías · Esc: cerrar' : '(Arriba: Categorías · OK: Filtrar)'));
     playerChannels.appendChild(menu);
   }
 
@@ -6363,7 +6515,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     clear(pcatGrid);
     if (pcatSub) {
       pcatSub.textContent = cats.length
-        ? (cats.length + ' categorías · elige una para filtrar los canales')
+        ? (cats.length + ' categorías · seleccione una para filtrar los canales')
         : 'Cargando categorías…';
     }
     for (var i = 0; i < cats.length; i++) {
@@ -6414,7 +6566,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       promo.appendChild(el('div', 'promo-icon', '⚙️'));
       var promoInfo = el('div', 'promo-info');
       promoInfo.appendChild(el('div', 'promo-text', '➕ Administrar Addons y Listas M3U'));
-      promoInfo.appendChild(el('div', 'promo-sub', 'Instala listas recomendadas o agrega tu enlace'));
+      promoInfo.appendChild(el('div', 'promo-sub', 'Instale listas recomendadas o agregue un enlace'));
       promo.appendChild(promoInfo);
       promo._activate = function () { openAddonsDialog(); };
       promo._onMove = function (dir) {
@@ -6501,6 +6653,7 @@ function portalServiceCall(method, params, done, customTimeout) {
 
   var lastProxyOrigin = '';
   var lastPlayingUrl = '';
+  var vodAttemptSeq = 0, vodHandledSeq = 0, vodStarted = false, vodStartTimer = null, vodUsedAlternative = false;
   /* Generation counter: incremented every time we start a new stream.
      Async resolve callbacks check this before calling playUrl() so that
      stale responses from previously-selected items are silently dropped. */
@@ -6587,7 +6740,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (dur > 0 && t > dur - 1) { t = dur - 1; }
     var tl = playerVideo._xuperTimeline, sk = playerVideo.seekable;
     if (tl && tl.kind === 'hls' && !tl.complete && sk && sk.length && t > sk.end(sk.length - 1) + 1) {
-      setPlayerStatus('Preparando el índice del vídeo: ese punto aún no está disponible. Prueba de nuevo en unos segundos.');
+      setPlayerStatus('Preparando el índice del vídeo: ese punto aún no está disponible. Intente nuevamente en unos segundos.');
       setTimeout(function () { if (!state.streamError) { setPlayerStatus(''); } }, 4000);
     }
     try { playerVideo.currentTime = t; } catch (eSeek) { /* ignore */ }
@@ -6677,7 +6830,9 @@ function portalServiceCall(method, params, done, customTimeout) {
     updateVodProgress(vodScrubTime, duration);
   }
 
-  function stopPlayerVideo() {
+  function stopPlayerVideo(opts) {
+  var hadSource = !!lastPlayingUrl;
+  if (vodStartTimer) { clearTimeout(vodStartTimer); vodStartTimer = null; }
     if (vodSeekbar && vodSeekbar._cancelDesktopScrub) vodSeekbar._cancelDesktopScrub();
     if (state.playerMode === 'vod' && playerVideo) {
       var stopPosition = relayBaseUrl ? (relayStartOffset + (playerVideo.currentTime || 0)) : (playerVideo.currentTime || 0);
@@ -6706,16 +6861,19 @@ function portalServiceCall(method, params, done, customTimeout) {
       var m = /^(http:\/\/127\.0\.0\.1:\d+)/.exec(lastPlayingUrl);
       if (m) { proxyToAbort = m[1]; }
     }
-    if (proxyToAbort) {
+    if (hadSource && !(opts && opts.internal)) {
+      var abortBefore = Date.now();
+      if (proxyToAbort) {
+        try {
+          var abortXhr = new XMLHttpRequest();
+          abortXhr.open('GET', proxyToAbort + '/media/abort?before=' + abortBefore, true);
+          abortXhr.send();
+        } catch (eAbort) { /* ignore */ }
+      }
       try {
-        var abortXhr = new XMLHttpRequest();
-        abortXhr.open('GET', proxyToAbort + '/media/abort', true);
-        abortXhr.send();
-      } catch (eAbort) { /* ignore */ }
+        portalServiceCall('abortMedia', { before: abortBefore }, function () {});
+      } catch (eSvc) { /* ignore */ }
     }
-    try {
-      portalServiceCall('abortMedia', {}, function () {});
-    } catch (eSvc) { /* ignore */ }
     lastPlayingUrl = '';
     lastProxyOrigin = '';
     if (!playerVideo) { return; }
@@ -6760,11 +6918,13 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (!playerStatus) { playerStatus = $('player-status'); }
     if (!playerStatus) { return; }
     if (text) {
-      playerStatus.textContent = text;
+      clear(playerStatus);
+      playerStatus.appendChild(el('span', 'ps-text', text));
+      playerStatus.classList.toggle('is-error', !!state.streamError);
       playerStatus.classList.add('is-active');
     } else {
-      playerStatus.textContent = '';
       playerStatus.classList.remove('is-active');
+      playerStatus.classList.remove('is-error');
     }
   }
 
@@ -6772,7 +6932,15 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (!playerVideo || !url) { return; }
     playOptions = playOptions || {};
     var useNativeHlsFallback = !!playOptions.nativeHls;
-    stopPlayerVideo();
+    stopPlayerVideo({ internal: true });
+    var attemptSeq = ++vodAttemptSeq;
+    vodStarted = false;
+    if (state.playerMode === 'vod' && !playOptions.remainPaused) {
+      vodStartTimer = setTimeout(function () {
+        vodStartTimer = null;
+        vodStartFailed('timeout', attemptSeq);
+      }, state.streamMode === 'smooth' ? 35000 : 20000);
+    }
     relayPaused = false;
     lastPlayingUrl = url;
     var mOrigin = /^(http:\/\/127\.0\.0\.1:\d+)/.exec(url);
@@ -6825,6 +6993,10 @@ function portalServiceCall(method, params, done, customTimeout) {
         setPlayerStatus(state.streamError);
         return;
       }
+      if (state.playerMode === 'vod' && !vodStarted && vodHandledSeq !== attemptSeq) {
+        vodStartFailed('error', attemptSeq);
+        if (vodHandledSeq === attemptSeq) { return; }
+      }
       state.streamError = 'No se pudo abrir el stream (código ' + (code || 'error') + ')';
       playerVideo.classList.remove('is-active');
       if (playerFrame) { playerFrame.style.display = 'block'; }
@@ -6866,6 +7038,12 @@ function portalServiceCall(method, params, done, customTimeout) {
       }
     };
     playerVideo.onplaying = function () {
+      vodStarted = true;
+      if (vodStartTimer) { clearTimeout(vodStartTimer); vodStartTimer = null; }
+      if (state.playerMode === 'vod' && vodUsedAlternative) {
+        vodUsedAlternative = false;
+        setSmoothMode(state.playerItem, state.streamMode === 'smooth');
+      }
       hideNextEpisodeLoading();
       clearStatus();
     };
@@ -6955,14 +7133,18 @@ function portalServiceCall(method, params, done, customTimeout) {
       if (playOptions.remainPaused) { playerVideo.pause(); return; }
       var p = playerVideo.play();
       if (p && p.catch) {
-        p.catch(function () {
+        p.catch(function (err) {
           if (playerVideo.error) { return; }
-          state.streamError = 'Pulsa OK para iniciar la reproducción';
+          if (state.playerMode === 'vod' && !(err && err.name === 'NotAllowedError')) {
+            vodStartFailed('play', attemptSeq);
+            return;
+          }
+          state.streamError = window.XUPER_DESKTOP ? 'Haga clic en el vídeo para iniciar la reproducción' : 'Presione OK para iniciar la reproducción';
           setPlayerStatus(state.streamError);
         });
       }
     } catch (e2) {
-      state.streamError = 'Pulsa OK para iniciar la reproducción';
+      state.streamError = window.XUPER_DESKTOP ? 'Haga clic en el vídeo para iniciar la reproducción' : 'Presione OK para iniciar la reproducción';
       setPlayerStatus(state.streamError);
     }
   }
@@ -7097,34 +7279,41 @@ function portalServiceCall(method, params, done, customTimeout) {
     return rec;
   }
 
-  function askResume(rec, done) {
+  function askResume(rec, done, onCancel) {
     var overlay = el('div', 'resume-overlay');
     var box = el('div', 'resume-box');
     var what = rec.series ? ('Episodio ' + (rec.episodeNumber || '') + ' · ') : '';
     box.appendChild(el('div', 'resume-title', rec.title || 'Contenido'));
-    box.appendChild(el('div', 'resume-text', 'Dejaste de ver ' + what + 'en ' + formatTime(rec.position)));
+    box.appendChild(el('div', 'resume-text', 'Reproducción interrumpida: ' + what + 'en ' + formatTime(rec.position)));
     var again = el('button', 'resume-btn', 'Continuar desde ' + formatTime(rec.position));
-    var fresh = el('button', 'resume-btn', 'Empezar desde el inicio');
-    again.type = fresh.type = 'button';
-    box.appendChild(again); box.appendChild(fresh);
+    var fresh = el('button', 'resume-btn', 'Reproducir desde el inicio');
+    var cancel = el('button', 'resume-btn resume-cancel', 'Cancelar');
+    again.type = fresh.type = cancel.type = 'button';
+    box.appendChild(again); box.appendChild(fresh); box.appendChild(cancel);
     overlay.appendChild(box);
     document.body.appendChild(overlay);
     again.focus();
     function finish(seconds) {
       document.removeEventListener('keydown', onKey, true);
       overlay.parentNode.removeChild(overlay);
+      if (seconds === null) { if (onCancel) { onCancel(); } return; }
       done(seconds);
     }
     function onKey(e) {
       e.stopPropagation();
       var k = e.key;
-      if (k === 'Enter' || k === ' ') { e.preventDefault(); (document.activeElement === fresh ? fresh : again).click(); }
-      else if (k === 'Escape') { e.preventDefault(); fresh.click(); }
-      else if (/^Arrow|^Tab$/.test(k)) { e.preventDefault(); (document.activeElement === again ? fresh : again).focus(); }
+      var order = [again, fresh, cancel];
+      var at = Math.max(0, order.indexOf(document.activeElement));
+      if (k === 'Enter' || k === ' ') { e.preventDefault(); order[at].click(); }
+      else if (k === 'Escape') { e.preventDefault(); cancel.click(); }
+      else if (/^Arrow(Down|Right)$|^Tab$/.test(k)) { e.preventDefault(); order[(at + 1) % 3].focus(); }
+      else if (/^Arrow(Up|Left)$/.test(k)) { e.preventDefault(); order[(at + 2) % 3].focus(); }
     }
     document.addEventListener('keydown', onKey, true);
     again.addEventListener('click', function () { finish(rec.position); });
     fresh.addEventListener('click', function () { finish(0); });
+    cancel.addEventListener('click', function () { finish(null); });
+    overlay.addEventListener('mousedown', function (e) { if (e.target === overlay) { finish(null); } });
   }
 
   function playResumable(url) {
@@ -7173,6 +7362,9 @@ function portalServiceCall(method, params, done, customTimeout) {
       }
       pendingResumeAt = seconds;
       startPlayerVideoNow(item, target);
+    }, function () {
+      resumeAsked[key] = false;
+      if (state.screen === 'player' && window.__xuper) { window.__xuper.key(27); }
     });
   }
 
@@ -7617,12 +7809,13 @@ function portalServiceCall(method, params, done, customTimeout) {
   }
 
   function installDesktopNavigation() {
-    var button = el('button', 'desktop-native-control', '← Volver');
+    var button = el('button', 'desktop-native-control');
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Volver</span>';
     button.id = 'desktop-back';
     button.type = 'button';
     button.setAttribute('aria-label', 'Volver a la pantalla anterior');
     button.addEventListener('click', desktopBack);
-    document.body.appendChild(button);
+    $('app').appendChild(button);
     var lock = el('button', 'desktop-native-control');
     lock.id = 'desktop-lock';
     lock.type = 'button';
@@ -7640,14 +7833,374 @@ function portalServiceCall(method, params, done, customTimeout) {
       paintLock();
     });
     paintLock();
-    document.body.appendChild(lock);
+    $('app').appendChild(lock);
     setInterval(function () {
       var inVod = state.screen === 'player' && state.playerMode === 'vod';
       if (!inVod && state.controlsLocked) { state.controlsLocked = false; paintLock(); }
       lock.hidden = !inVod || (!state.controlsLocked && !state.infobar);
-      button.hidden = state.screen === 'welcome' || (state.screen === 'player' && (state.controlsLocked || (!state.infobar && !state.episodeBrowserOpen && !playSettingViewOpen)));
+      button.hidden = state.screen === 'welcome' || button.disabled || (state.screen === 'player' && (state.controlsLocked || (!state.infobar && !state.episodeBrowserOpen && !playSettingViewOpen)));
       button.disabled = state.screen === 'home' && state.tab === 0 && !dialogAddonsOpen;
     }, 150);
+  }
+
+  /* Desktop home shell: top bar (brand, search capsule, filter), expanding icon
+     rail, and the per-tab page layout (title + genre chips, hero, popular list,
+     recommended cards).  Everything comes from the catalog already in memory. */
+  var SEG_LABELS = ['TV', 'Destacados', 'Películas', 'Series', 'Kids', 'Anime', 'Novelas', 'Explorar', 'Historial'];
+  function shellItems(categories) {
+    var all = [];
+    for (var i = 0; i < categories.length && !all.length; i++) { all = allVodFor(categories[i]); }
+    if (!all.length && categories[0] === 'infantil') { all = vodFor('infantil', 60, 0); }
+    return all.length ? all : VOD;
+  }
+  function metaLine(v) {
+    var parts = [];
+    if (v.year && v.year !== '—') { parts.push(v.year); }
+    if (v.genres && v.genres[0] && v.genres[0] !== 'Sin clasificar') { parts.push(v.genres[0]); }
+    return parts.join(' · ') || (v.kind === 'serie' ? 'Serie' : 'Película');
+  }
+  function artImg(cls, src) {
+    var box = el('div', cls + ' hs-art');
+    if (src) {
+      var img = el('img');
+      img.alt = '';
+      img.setAttribute('data-poster-src', src);
+      img.onerror = function () { this.style.display = 'none'; };
+      box.appendChild(img);
+    }
+    return box;
+  }
+  function sectionHead(title) {
+    var h = el('div', 'hs-sec-head');
+    h.appendChild(el('div', 'hs-sec-title', title));
+    var more = el('span', 'hs-more focusable', 'Ver más ›');
+    more._activate = function () {
+      var page = closest(more, '.home-page');
+      var first = page && page.querySelector('.kids-subtitle ~ .poster');
+      if (first) { setFocus(first); }
+    };
+    h.appendChild(more);
+    return h;
+  }
+  function shellPage(categories, title, catalogTitle) {
+    return function (page) {
+      var all = shellItems(categories);
+      var count = {};
+      for (var i = 0; i < all.length; i++) {
+        var gs = all[i].genres || [];
+        for (var g = 0; g < gs.length; g++) { if (gs[g] && gs[g] !== 'Sin clasificar') { count[gs[g]] = (count[gs[g]] || 0) + 1; } }
+      }
+      var genres = Object.keys(count).sort(function (a, b) { return count[b] - count[a]; }).slice(0, 3);
+      var active = '';
+      function tile(v, cls) {
+        var n = el('div', cls + ' focusable');
+        n._item = v;
+        n._activate = function () { openDetail(v); };
+        return n;
+      }
+      function render() {
+        clear(page);
+        var items = active ? all.filter(function (v) { return (v.genres || []).indexOf(active) !== -1; }) : all;
+        if (!items.length) { items = all; }
+        var head = el('div', 'hs-head');
+        head.appendChild(el('div', 'hs-title', title));
+        var chips = el('div', 'hs-chips');
+        [''].concat(genres).forEach(function (name) {
+          var c = el('div', 'hs-chip focusable' + (name === active ? ' is-active' : ''));
+          c.appendChild(el('span', 'hs-chip-dot'));
+          c.appendChild(el('span', null, name || 'Todo'));
+          c._activate = function () { active = name; render(); setFocus(page.querySelector('.hs-chip.is-active')); };
+          chips.appendChild(c);
+        });
+        head.appendChild(chips);
+        page.appendChild(head);
+
+        var hero = items[0];
+        if (hero) {
+          var h = tile(hero, 'hs-hero hs-art');
+          var art = hero.landscape || hero.backdrop || hero.poster;
+          if (art) {
+            var img = el('img', 'hs-hero-img');
+            img.alt = '';
+            img.setAttribute('data-poster-src', art);
+            img.onerror = function () { this.style.display = 'none'; };
+            h.appendChild(img);
+          }
+          h.appendChild(el('div', 'hs-hero-shade'));
+          var body = el('div', 'hs-hero-body');
+          body.appendChild(el('span', 'hs-tag', 'Destacado'));
+          body.appendChild(el('div', 'hs-hero-title', hero.title));
+          body.appendChild(el('div', 'hs-hero-text', hero.synopsis || ''));
+          body.appendChild(el('span', 'hs-cta', 'Ver ahora'));
+          h.appendChild(body);
+          page.appendChild(h);
+        }
+
+        var pop = el('div', 'hs-popular');
+        pop.appendChild(sectionHead('Más populares'));
+        var grid = el('div', 'hs-pop-grid');
+        items.slice(1, 7).forEach(function (v) {
+          var row = tile(v, 'hs-pop-item');
+          row.appendChild(artImg('hs-pop-thumb', v.poster));
+          var info = el('div', 'hs-pop-info');
+          info.appendChild(el('div', 'hs-pop-title', v.title));
+          info.appendChild(el('div', 'hs-pop-sub', metaLine(v)));
+          row.appendChild(info);
+          var chev = el('span', 'hs-chev');
+          chev.innerHTML = UI_ICONS.chevron;
+          row.appendChild(chev);
+          grid.appendChild(row);
+        });
+        pop.appendChild(grid);
+        page.appendChild(pop);
+
+        var rec = el('div', 'hs-rec');
+        rec.appendChild(sectionHead('Recomendados'));
+        var cards = el('div', 'hs-cards');
+        items.slice(7, 11).forEach(function (v) {
+          var card = tile(v, 'hs-card');
+          card.appendChild(artImg('hs-card-img', v.landscape || v.poster));
+          var row = el('div', 'hs-card-row');
+          var txt = el('div', 'hs-card-text');
+          txt.appendChild(el('div', 'hs-card-title', v.title));
+          txt.appendChild(el('div', 'hs-card-sub', metaLine(v)));
+          row.appendChild(txt);
+          row.appendChild(el('span', 'hs-pill', v.score && v.score !== '—' ? '★ ' + v.score : 'Ver'));
+          card.appendChild(row);
+          cards.appendChild(card);
+        });
+        rec.appendChild(cards);
+        page.appendChild(rec);
+        appendCatalogGrid(page, items, 800, catalogTitle);
+        schedulePosterMemoryPass();
+      }
+      render();
+    };
+  }
+  function installHomeShell() {
+    var home = $('screen-home');
+    var bar = el('div', 'hs-topbar');
+    var brand = el('div', 'hs-brand');
+    brand.innerHTML = '<span class="hs-logo">' + UI_ICONS.play + '</span><span class="hs-brand-text"><b>Xuper Desktop</b><small>Cliente no oficial</small></span>';
+    var search = el('div', 'hs-search focusable');
+    search.innerHTML = UI_ICONS.search + '<span>Buscar películas o series</span>';
+    search._activate = openSearch;
+    var filter = el('div', 'hs-filter');
+    filter.innerHTML = '<span>Filtrar</span>' + UI_ICONS.chevronDown;
+    filter.setAttribute('aria-disabled', 'true');
+    filter.title = 'Filtros no disponibles en esta versión. Utilice la búsqueda por título.';
+    bar.appendChild(brand); bar.appendChild(search); bar.appendChild(filter);
+    home.appendChild(bar);
+    var rail = $('home-tabs');
+    /* Desktop labels (normal capitalization) and native tooltips for the rail. */
+    function syncRail() {
+      var tabs = rail.querySelectorAll('.tab-item:not(.tab-extra)');
+      for (var j = 0; j < tabs.length; j++) {
+        tabs[j].setAttribute('aria-label', SEG_LABELS[j] || '');
+        var label = tabs[j].querySelector('.tab-title');
+        if (label && SEG_LABELS[j] && label.textContent !== SEG_LABELS[j]) { label.textContent = SEG_LABELS[j]; }
+        if (!tabs[j].querySelector('.tab-chev')) { var ch = el('span', 'tab-chev'); ch.innerHTML = UI_ICONS.chevron; tabs[j].appendChild(ch); }
+      }
+      if (tabs.length && !rail.querySelector('.tab-extra')) {
+        var closeBtn = el('button', 'tab-close');
+        closeBtn.type = 'button'; closeBtn.title = 'Contraer menú'; closeBtn.setAttribute('aria-label', closeBtn.title);
+        closeBtn.innerHTML = UI_ICONS.close;
+        closeBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          rail.classList.add('is-dismissed');
+          rail.classList.remove('is-hover');
+          var f = firstIn(document.querySelector('.home-page.is-current'));
+          if (f) { setFocus(f, true); }
+          syncRailWide();
+        });
+        /* One source of truth for the hover state, with a short collapse delay (no CSS :hover). */
+        if (!rail._hoverBound) {
+          rail._hoverBound = true;
+          var openT = null, closeT = null, px = -1, py = -1;
+          document.addEventListener('mousemove', function (e) { px = e.clientX; py = e.clientY; }, { passive: true });
+          rail.addEventListener('mouseenter', function () {
+            if (closeT) { clearTimeout(closeT); closeT = null; }
+            if (openT || rail.classList.contains('is-dismissed') || rail.classList.contains('is-hover')) { return; }
+            openT = setTimeout(function () {
+              openT = null;
+              if (!rail.classList.contains('is-dismissed')) { rail.classList.add('is-hover'); syncRailWide(); }
+            }, 80);
+          });
+          rail.addEventListener('mouseleave', function (e) {
+            if (openT) { clearTimeout(openT); openT = null; }
+            if (e.relatedTarget && rail.contains(e.relatedTarget)) { return; }
+            if (closeT) { clearTimeout(closeT); }
+            closeT = setTimeout(function () {
+              closeT = null;
+              var r = rail.getBoundingClientRect();
+              if (px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) { return; }
+              rail.classList.remove('is-hover');
+              rail.classList.remove('is-dismissed');
+              syncRailWide();
+            }, 250);
+          });
+          document.addEventListener('mousedown', function (e) {
+            if (!rail.classList.contains('is-expanded') || rail.contains(e.target)) { return; }
+            rail.classList.remove('is-expanded');
+            rail.classList.add('is-collapsed');
+            syncRailWide();
+          });
+        }
+        rail.appendChild(closeBtn);
+        rail.appendChild(el('div', 'tab-sep tab-extra'));
+        var extras = [
+          { cls: 'tab-settings', icon: UI_ICONS.settings, label: 'Ajustes', title: 'Ajustes', go: function () { openSettings(); } },
+          { cls: 'tab-profile', icon: UI_ICONS.person, label: 'Perfil', title: 'Mi cuenta', go: function () { openSettings(); showSettingsPanel(0, true); } }
+        ];
+        extras.forEach(function (d) {
+          var row = el('div', 'tab-item tab-extra focusable ' + d.cls);
+          row.setAttribute('aria-label', d.title);
+          var ic = el('span', 'tab-icon'); ic.innerHTML = d.icon;
+          row.appendChild(ic);
+          row.appendChild(el('span', 'tab-title', d.label));
+          var ch2 = el('span', 'tab-chev'); ch2.innerHTML = UI_ICONS.chevron; row.appendChild(ch2);
+          row._activate = d.go;
+          rail.appendChild(row);
+        });
+      }
+      /* The page slide-in lasts 280 ms; load the tiles once they are in place. */
+      setTimeout(schedulePosterMemoryPass, 420);
+    }
+    new MutationObserver(syncRail).observe(rail, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  }
+
+  /* Floating preview card for catalog tiles (pointer hover, or keyboard focus
+     after a longer pause).  Static by design: it reuses the catalog record and
+     the image the tile already loaded, so hovering never touches the network. */
+  var hoverPreviewFocus = null;
+  function installHoverPreview() {
+    var card = el('div', 'hover-preview');
+    card.id = 'hover-preview';
+    card.innerHTML = '<div class="hp-art"><img alt=""></div><div class="hp-body"><div class="hp-title"></div>' +
+      '<div class="hp-score"><span class="hp-stars"><span class="hp-stars-fill"></span></span><span class="hp-num"></span></div>' +
+      '<div class="hp-meta"></div><div class="hp-text"></div></div>';
+    $('app').appendChild(card);
+    var art = card.querySelector('img'), title = card.querySelector('.hp-title'), stars = card.querySelector('.hp-stars-fill'),
+        num = card.querySelector('.hp-num'), meta = card.querySelector('.hp-meta'), text = card.querySelector('.hp-text');
+    var timer = null, current = null;
+    function tileOf(node) {
+      var t = closest(node, '.focusable');
+      return t && t._item && t._item.title ? t : null;
+    }
+    function hide() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      current = null;
+      card.classList.remove('is-visible');
+    }
+    function fill(tile) {
+      var item = tile._item;
+      var shown = tile.querySelector('img');
+      var src = shown && shown.src && shown.style.display !== 'none' ? shown.src : '';
+      card.classList.toggle('no-art', !src);
+      if (src) { art.src = src; } else { art.removeAttribute('src'); }
+      title.textContent = item.title;
+      var score = parseFloat(String(item.score).replace(',', '.'));
+      if (isFinite(score) && score > 0) {
+        if (score > 10) { score = score / 10; }
+        stars.style.width = Math.min(100, score * 10) + '%';
+        num.textContent = score.toFixed(1);
+      }
+      card.classList.toggle('no-score', !(isFinite(score) && score > 0));
+      var parts = [];
+      if (item.year && item.year !== '—') { parts.push(item.year); }
+      if (item.country) { parts.push(item.country); }
+      if (item.genres && item.genres.length) { parts.push(item.genres.slice(0, 2).join(', ')); }
+      meta.textContent = parts.join(' · ');
+      text.textContent = item.synopsis || '';
+    }
+    function place(tile) {
+      var appRect = $('app').getBoundingClientRect();
+      var s = appRect.width / 1920 || 1;
+      var r = tile.getBoundingClientRect();
+      var w = card.offsetWidth, h = card.offsetHeight;
+      var x = (r.right - appRect.left) / s + 16, y = (r.top - appRect.top) / s;
+      if (x + w > 1896) { x = (r.left - appRect.left) / s - w - 16; }
+      if (x < 24) { return false; }
+      if (y + h > 1056) { y = 1056 - h; }
+      if (y < 24) { y = 24; }
+      card.style.left = Math.round(x) + 'px';
+      card.style.top = Math.round(y) + 'px';
+      return true;
+    }
+    function show(tile, delay) {
+      if (timer) { clearTimeout(timer); }
+      timer = setTimeout(function () {
+        timer = null;
+        if (state.screen === 'player' || dialogPlaySettingsOpen || dialogAddonsOpen || !isVisible(tile)) { return; }
+        current = tile;
+        fill(tile);
+        if (place(tile)) { card.classList.add('is-visible'); } else { current = null; }
+      }, delay);
+    }
+    document.addEventListener('mouseover', function (e) {
+      var tile = tileOf(e.target);
+      if (!tile) { return; }
+      if (current === tile) { if (timer) { clearTimeout(timer); timer = null; } return; }
+      show(tile, 350);
+    });
+    document.addEventListener('mouseout', function (e) {
+      var tile = tileOf(e.target);
+      if (!tile) { return; }
+      if (e.relatedTarget && tileOf(e.relatedTarget) === tile) { return; }
+      hide();
+    });
+    document.addEventListener('scroll', hide, true);
+    document.addEventListener('wheel', hide, { passive: true });
+    document.addEventListener('mousedown', hide, true);
+    document.addEventListener('keydown', hide, true);
+    hoverPreviewFocus = function (node) {
+      hide();
+      if (node && node._item && node._item.title) { show(node, 600); }
+    };
+  }
+
+  /* Mute / pause capsule for the embedded preview.  It drives the same <video>
+     that is already playing, so nothing is reloaded; mute persists per session. */
+  var miniMuted = false;
+  var miniControls = null;
+  function installMiniControls() {
+    var stage = $('player-stage');
+    var video = $('player-video');
+    var box = el('div', 'mini-controls');
+    var pauseBtn = el('button', 'mini-btn focusable');
+    var muteBtn = el('button', 'mini-btn focusable');
+    pauseBtn.type = muteBtn.type = 'button';
+    box.appendChild(pauseBtn); box.appendChild(muteBtn);
+    stage.appendChild(box);
+    function paint() {
+      var muted = !!video.muted, paused = video.paused;
+      muteBtn.innerHTML = muted ? UI_ICONS.volumeOff : UI_ICONS.volume;
+      muteBtn.title = muted ? 'Activar sonido' : 'Silenciar';
+      muteBtn.setAttribute('aria-label', muteBtn.title);
+      pauseBtn.innerHTML = paused ? UI_ICONS.play : UI_ICONS.pause;
+      pauseBtn.title = paused ? 'Reanudar' : 'Pausar';
+      pauseBtn.setAttribute('aria-label', pauseBtn.title);
+    }
+    muteBtn._activate = function () { video.muted = !video.muted; miniMuted = video.muted; paint(); };
+    pauseBtn._activate = function () {
+      if (video.paused) { var p = video.play(); if (p && p.catch) { p.catch(function () {}); } }
+      else { video.pause(); }
+      paint();
+    };
+    muteBtn._onMove = pauseBtn._onMove = function (dir) {
+      if (dir === 'left' || dir === 'right') { setFocus(this === muteBtn ? pauseBtn : muteBtn); return true; }
+      return false;
+    };
+    ['play', 'pause', 'playing', 'volumechange', 'emptied'].forEach(function (ev) { video.addEventListener(ev, paint); });
+    video.addEventListener('loadstart', function () { video.muted = miniMuted; paint(); });
+    /* The poster behind the preview is only for the loading phase. */
+    var detailScreen = $('screen-detail');
+    video.addEventListener('playing', function () { detailScreen.classList.add('is-playing'); });
+    ['emptied', 'loadstart', 'ended', 'error'].forEach(function (ev) {
+      video.addEventListener(ev, function () { detailScreen.classList.remove('is-playing'); });
+    });
+    paint();
+    miniControls = { mute: muteBtn._activate, pause: pauseBtn._activate };
   }
 
   function bindDesktopPlayback() {
@@ -7809,14 +8362,19 @@ function portalServiceCall(method, params, done, customTimeout) {
       var f = closest(e.target, '.focusable');
       if (!f) { return; }
       if (!isVisible(f)) { return; }
-      setFocus(f, true);
+      pointerFocus = true;
+      try { setFocus(f, true); } finally { pointerFocus = false; }
       if (f._activate) { f._activate(); }
     });
     if (window.XUPER_DESKTOP) document.addEventListener('focusin', function (e) {
       var f = closest(e.target, '.focusable');
-      if (f && isVisible(f)) setFocus(f, true);
+      if (f && isVisible(f)) { pointerFocus = true; try { setFocus(f, true); } finally { pointerFocus = false; } }
     });
     buildSearch();
+    /* The embedded preview lives in the player screen; keep it moving with the detail scroll. */
+    $('detail-scroll').addEventListener('scroll', function () {
+      $('screen-player').style.setProperty('--mini-scroll', this.scrollTop + 'px');
+    });
     startServiceKeepAlive();
     portalServiceCall('prewarm', {}, function () {});
     startWelcome();
@@ -7856,7 +8414,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       settingsPanel: function (i) { openSettings(); showSettingsPanel(i, true); }
     };
 
-    if (window.XUPER_DESKTOP) installDesktopNavigation();
+    if (window.XUPER_DESKTOP) { installDesktopNavigation(); installHoverPreview(); installMiniControls(); installHomeShell(); }
 
     applyQuery();
   }
@@ -7886,8 +8444,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (map.tab !== undefined) {
       selectTab(parseInt(map.tab, 10) || 0, true);
     } else {
-      selectTab(0, false);
-      setFocus(liveFocus);
+      startOnSavedTab();
     }
 
     if (screen === 'detail') {

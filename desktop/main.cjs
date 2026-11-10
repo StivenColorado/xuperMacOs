@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, net, protocol, session } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const fs = require('node:fs');
@@ -16,7 +16,12 @@ let windowRef;
 let service;
 let quitting = false;
 let fullscreenRequested = false;
+let glassActive = false;
+const appearanceFile = () => path.join(app.getPath('userData'), 'appearance.json');
+const readGlass = () => { try { return JSON.parse(fs.readFileSync(appearanceFile(), 'utf8')).glass === true; } catch { return false; } };
 const mac = process.platform === 'darwin';
+// Acrylic needs Windows 11 (build 22000+); older Windows keeps the solid window.
+const glassSupported = mac || (process.platform === 'win32' && Number(require('node:os').release().split('.')[2]) >= 22000);
 function toggleFullscreen() {
   if (!windowRef) return;
   fullscreenRequested = !fullscreenRequested;
@@ -29,6 +34,9 @@ else {
   if (process.platform === 'win32') app.setAppUserModelId('Xuper.Desktop');
   app.setPath('userData', path.join(app.getPath('appData'), 'XuperDesktop'));
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+  app.commandLine.appendSwitch('enable-low-end-device-mode');
+  app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess');
+  app.commandLine.appendSwitch('js-flags', '--max-old-space-size=256');
   app.on('second-instance', () => {
     if (windowRef) { if (windowRef.isMinimized()) windowRef.restore(); windowRef.focus(); }
   });
@@ -70,25 +78,36 @@ async function start() {
   ipcMain.handle('desktop:fullscreen', (event) => {
     if (trusted(event)) toggleFullscreen();
   });
+  // A translucent window can only be created as such, so the choice applies on the next start.
+  ipcMain.handle('desktop:glass', (event, on) => {
+    if (!trusted(event)) return false;
+    try { fs.writeFileSync(appearanceFile(), JSON.stringify({ glass: on === true })); } catch { /* best effort */ }
+    return (on === true) !== glassActive;
+  });
   ipcMain.handle('desktop:info', (event) => trusted(event) ? {
     version: info.version, platform: process.platform, arch: process.arch,
-    independent: true, upstream: info.upstream.commit
+    independent: true, upstream: info.upstream.commit, glass: glassActive, glassSupported
   } : null);
 
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'fullscreen'));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
 
   if (process.platform === 'darwin' && fs.existsSync(iconFile)) app.dock.setIcon(iconFile);
+  glassActive = glassSupported && readGlass();
+  if (glassActive) nativeTheme.themeSource = 'dark';
+  const glassOptions = process.platform === 'darwin'
+    ? { backgroundColor: '#00000000', vibrancy: 'under-window', visualEffectState: 'active' }
+    : { backgroundColor: '#00000000', backgroundMaterial: 'acrylic' };
   windowRef = new BrowserWindow({
     title: 'Xuper Desktop', width: 1360, height: 840, minWidth: 960, minHeight: 600,
-    backgroundColor: '#08090e', show: false, icon: iconFile,
+    backgroundColor: '#0e1016', ...(glassActive ? glassOptions : {}), show: false, icon: iconFile,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true, sandbox: true, nodeIntegration: false,
       // Keep the decoder and playback timers active while the user minimizes
       // the window or switches to another app. Closing still shuts media down.
       backgroundThrottling: false,
-      webSecurity: true, allowRunningInsecureContent: false
+      spellcheck: false, webSecurity: true, allowRunningInsecureContent: false
     }
   });
   app.on('web-contents-created', (_e, contents) => contents.on('will-attach-webview', (event) => event.preventDefault()));
@@ -123,7 +142,7 @@ async function start() {
     ] },
     { label: 'Ayuda', submenu: [{ label: 'Acerca de esta versión', click: () => dialog.showMessageBox(windowRef, {
       type: 'info', title: 'Xuper Desktop', message: 'Xuper Desktop ' + info.version,
-      detail: 'Adaptación independiente para Windows y macOS basada en el proyecto público de cristianco7.\n\nNo es una conversión de la APK 6.8.1. Cuenta y compras del servicio original no están implementadas. La disponibilidad del catálogo depende del servicio remoto.\n\nTeclado: flechas y Enter; Esc para volver; ' + (mac ? 'Ctrl+Cmd+F' : 'F11') + ' para pantalla completa.'
+      detail: 'Adaptación independiente para Windows y macOS.\n\nNo es una conversión de la APK 6.8.1. Cuenta y compras del servicio original no están implementadas. La disponibilidad del catálogo depende del servicio remoto.\n\nTeclado: flechas y Enter; Esc para volver; ' + (mac ? 'Ctrl+Cmd+F' : 'F11') + ' para pantalla completa.'
     }) }] }
   ]));
 

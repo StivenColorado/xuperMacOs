@@ -18,7 +18,7 @@ var HOST = '127.0.0.1';   // solo local: no es un relay abierto
 var PORT = 8787;
 
 var sessions = {};        // token -> { url, headers, audio, hevc }
-var current = null;       // { ff } stream activo (solo uno a la vez)
+var current = null;       // { ff, startedAt } stream activo (solo uno a la vez)
 
 function log() {
   var args = Array.prototype.slice.call(arguments);
@@ -39,8 +39,8 @@ try {
   log('no se pudo aplicar permiso de ejecucion a ffmpeg:', e.message);
 }
 
-function stopCurrent() {
-  if (current) {
+function stopCurrent(before) {
+  if (current && (!before || current.startedAt < before)) {
     try { current.ff.kill('SIGKILL'); } catch (e) { /* ya termino */ }
     current = null;
   }
@@ -217,7 +217,7 @@ var server = http.createServer(function (req, res) {
   log('solicitud inicio=' + start + 's audio=' + audio + (s.hevc ? ' hevc' : ''));
   resolveForFfmpeg(s, function (input) {
     var ff = spawn(FFMPEG, buildArgs(input, start, audio), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    current = { ff: ff };
+    current = { ff: ff, startedAt: Date.now() };
     var started = false;
 
   ff.on('error', function (e) {

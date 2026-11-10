@@ -55,11 +55,16 @@ function destroyConnection(c) {
   c.req = null;
 }
 
-function killActiveStreams() {
-  while (activeUpstreams.length > 0) {
-    var c = activeUpstreams.shift();
-    destroyConnection(c);
+function killActiveStreams(before) {
+  if (!before) {
+    while (activeUpstreams.length > 0) { destroyConnection(activeUpstreams.shift()); }
+    return;
   }
+  activeUpstreams = activeUpstreams.filter(function (c) {
+    if (c.createdAt >= before) { return true; }
+    destroyConnection(c);
+    return false;
+  });
 }
 
 function remember(token, entry) {
@@ -388,7 +393,7 @@ function forward(req, res, entry, token) {
       try { res.socket.setNoDelay(true); } catch (eNd1) { /* ignore */ }
     }
 
-    var connRecord = { upstream: null, res: res, req: req, up: null };
+    var connRecord = { upstream: null, res: res, req: req, up: null, createdAt: Date.now() };
     activeUpstreams.push(connRecord);
 
     function cleanup() {
@@ -528,9 +533,11 @@ function handler(req, res) {
     res.end();
     return;
   }
-  if (req.url === '/media/abort') {
-    killActiveStreams();
-    activeToken = null;
+  var abortMatch = /^\/media\/abort(?:\?(.*))?$/.exec(req.url || '');
+  if (abortMatch) {
+    var abortBefore = Number(/(?:^|&)before=(\d+)/.exec(abortMatch[1] || '') ? RegExp.$1 : 0) || 0;
+    killActiveStreams(abortBefore);
+    if (!abortBefore) { activeToken = null; }
     res.writeHead(200, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
     res.end('aborted');
     return;

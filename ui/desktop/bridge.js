@@ -38,6 +38,7 @@
       var names = { win32: 'WINDOWS', darwin: 'macOS', linux: 'LINUX' };
       var label = document.getElementById('platform-name');
       if (info && label) label.textContent = names[info.platform] || info.platform;
+      if (info) document.documentElement.classList.add('platform-' + info.platform);
     });
     var badge = document.createElement('div');
     badge.id = 'desktop-status';
@@ -49,27 +50,18 @@
     playback.setAttribute('aria-live', 'polite');
     playback.hidden = true;
     document.body.appendChild(playback);
-    var guard = null;
     document.addEventListener('xuper:player-status', function (event) {
       var info = event.detail || {};
       var app = window.__xuper;
-      var visible = info.mode === 'vod' && info.text && (!app || app.state.screen === 'detail' || app.state.screen === 'player');
+      var st = document.querySelector('#screen-player.is-mini .player-stage');
+      var off = !st || st.getBoundingClientRect().bottom < 80;
+      var visible = info.mode === 'vod' && info.text && (!app || app.state.screen === 'detail') && off;
       playback.hidden = !visible;
       playback.textContent = visible ? info.text : '';
       playback.classList.toggle('is-error', !!info.error);
-      if (guard) { clearTimeout(guard); guard = null; }
-      if (visible && !info.error && info.loading) {
-        guard = setTimeout(function () {
-          playback.hidden = false;
-          playback.classList.add('is-error');
-          playback.textContent = 'El vídeo no empezó a reproducirse en 30 segundos. Prueba de nuevo o cambia entre Normal y Modo Fluido.';
-          document.dispatchEvent(new CustomEvent('xuper:playback-timeout'));
-        }, 30000);
-      }
     });
     document.addEventListener('playing', function (event) {
       if (event.target && event.target.id === 'player-video') {
-        if (guard) { clearTimeout(guard); guard = null; }
         playback.hidden = true;
       }
     }, true);

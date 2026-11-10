@@ -67,8 +67,7 @@
       instance.on(Hls.Events.ERROR, function (_, data) {
         if (!data.fatal || currentHls !== instance) return;
         finish(false);
-        var status = document.getElementById('player-status');
-        if (status) { status.textContent = 'No se pudo reproducir este vídeo. Prueba Modo Fluido o revisa la conexión.'; status.classList.add('is-active'); }
+        document.dispatchEvent(new CustomEvent('xuper:hls-fatal', { detail: { type: data.type, details: data.details } }));
       });
       instance.on(Hls.Events.MEDIA_ATTACHED, function () { instance.loadSource(hlsUrl); });
       instance.attachMedia(video);

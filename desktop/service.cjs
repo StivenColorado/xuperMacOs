@@ -33,7 +33,7 @@ function createService() {
         const handler = handlers.get(name);
         if (!handler) return resolve({ returnValue: false, errorText: 'Operación no disponible' });
         let finished = false;
-        const timer = setTimeout(() => finish({ returnValue: false, errorText: 'El servicio no respondió. Revisa la conexión o vuelve a intentarlo.' }), timeoutMs);
+        const timer = setTimeout(() => finish({ returnValue: false, errorText: 'El servicio no respondió. Verifique la conexión e intente nuevamente.' }), timeoutMs);
         function finish(value) {
           if (finished) return;
           finished = true;

@@ -270,9 +270,10 @@ service.register('resolveLive', function (message) {
 
 /* abortMedia(): immediately kills all upstream sockets and buffers in proxy & relay */
 service.register('abortMedia', function (message) {
-  try { relay.stop(); } catch (eRelay) { /* ignore */ }
+  var before = Number(message.payload && message.payload.before) || 0;
+  try { relay.stop(before); } catch (eRelay) { /* ignore */ }
   try {
-    proxy.killActiveStreams();
+    proxy.killActiveStreams(before);
   } catch (eKill) { /* ignore */ }
   message.respond({ returnValue: true });
 });

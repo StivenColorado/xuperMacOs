@@ -37,10 +37,12 @@
        VOD DETAILS  (activity_voddetails.xml)
        ============================================================ -->
   <section id="screen-detail" class="screen">
-    <div class="detail-left" id="detail-left"></div>
-    <div class="detail-player" id="detail-player"></div>
-    <div class="detail-buttons" id="detail-buttons"></div>
-    <div class="detail-bottom" id="detail-bottom"></div>
+    <div class="detail-scroll scrollable fade-y" id="detail-scroll">
+      <div class="detail-left" id="detail-left"></div>
+      <div class="detail-player" id="detail-player"></div>
+      <div class="detail-buttons" id="detail-buttons"></div>
+      <div class="detail-bottom" id="detail-bottom"></div>
+    </div>
   </section>
 
   <!-- ============================================================
@@ -82,7 +84,7 @@
       <!-- Starfish honours preload="none" very aggressively: it starts VOD
            with almost no decoded reserve, which makes a local authenticated
            proxy look like it is stuttering.  Keep a normal media buffer. -->
-      <video id="player-video" class="player-video" preload="auto" playsinline webkit-playsinline></video>
+      <video id="player-video" class="player-video" preload="auto" playsinline webkit-playsinline disableremoteplayback controlslist="nodownload noremoteplayback"></video>
       <!-- Brief transition shown only while an episode advances automatically. -->
       <div class="next-episode-loading" id="next-episode-loading">
         <div class="next-episode-loading-text">El siguiente capítulo se está<br>cargando...</div>
@@ -139,8 +141,7 @@
         </div>
       </div>
       <div class="pe-hint">
-        <span class="pe-key">OK</span><span class="pe-hint-text">Reproducir</span>
-        <span class="pe-key">BACK</span><span class="pe-hint-text">Volver</span>
+        <span class="pe-hint-text">Haga clic en un episodio para reproducirlo. Pulse Esc para cerrar.</span>
       </div>
     </div>
 
@@ -170,7 +171,7 @@
           <div class="psv-title">RESOLUCIÓN / MODO</div>
           <div class="psv-grid scrollable" id="psv-player-row">
             <button class="psv-btn focusable" id="psv-btn-p2"><span class="psv-check">✔</span>Normal (Directo)</button>
-            <button class="psv-btn focusable" id="psv-btn-p1"><span class="psv-check">✔</span>Modo Fluido (Remux TV)</button>
+            <button class="psv-btn focusable" id="psv-btn-p1"><span class="psv-check">✔</span>Modo fluido (compatibilidad)</button>
           </div>
         </div>
 
@@ -187,9 +188,9 @@
 
         <!-- FEEDBACK -->
         <div class="psv-row" id="psv-sec-feedback">
-          <div class="psv-title">FEEDBACK</div>
+          <div class="psv-title">COMENTARIOS</div>
           <div class="psv-grid scrollable" id="psv-feedback-row">
-            <button class="psv-btn focusable" id="psv-btn-feedback">Feedback</button>
+            <button class="psv-btn focusable" id="psv-btn-feedback">Comentarios</button>
           </div>
         </div>
       </div>
@@ -214,7 +215,7 @@
        the same dialog over the details page, as the real app does. -->
   <div class="dialog-playsettings-overlay" id="dialog-playsettings">
       <div class="dialog-playsettings-box">
-        <div class="dps-header">Ajuste de reproducir</div>
+        <div class="dps-header">Ajustes de reproducción</div>
         <div class="dps-body scrollable">
           <!-- Audio Row -->
           <div class="dps-row" id="dps-row-audio">
@@ -264,13 +265,13 @@
     <div class="dialog-addons-box">
       <div class="da-header">
         <div class="da-title">Addons y Listas de TV (M3U)</div>
-        <div class="da-subtitle">Extiende el catálogo de canales en vivo con listas IPTV externas (como en Kino APK)</div>
+        <div class="da-subtitle">Amplíe el catálogo de canales en vivo con listas IPTV externas.</div>
       </div>
       <div class="da-body scrollable">
-        <div class="da-section-title">Listas Recomendadas (1-Clic para Instalar)</div>
+        <div class="da-section-title">Listas recomendadas</div>
         <div class="da-presets" id="da-presets-list"></div>
 
-        <div class="da-section-title">Agregar Lista Personalizada (URL M3U / M3U8)</div>
+        <div class="da-section-title">Agregar lista personalizada (URL M3U / M3U8)</div>
         <div class="da-custom-row">
           <input type="text" id="da-custom-url" class="da-input focusable" placeholder="https://ejemplo.com/lista.m3u" />
           <button class="da-btn focusable" id="da-btn-add-custom">Agregar</button>
@@ -280,7 +281,7 @@
         <div class="da-installed" id="da-installed-list"></div>
       </div>
       <div class="da-footer">
-        <button class="da-exit-btn focusable" id="da-btn-exit">Cerrar / Volver</button>
+        <button class="da-exit-btn focusable" id="da-btn-exit">Cerrar</button>
       </div>
     </div>
   </div>
