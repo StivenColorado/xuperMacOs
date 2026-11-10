@@ -3444,9 +3444,11 @@ function portalServiceCall(method, params, done, customTimeout) {
       searchKeyboard.appendChild(row);
     }
 
-    var feedback = el('div', 'kb-feedback focusable', 'Diagnóstico');
-    feedback._activate = openDesktopDiagnostic;
-    searchKeyboard.appendChild(feedback);
+    if (!window.XUPER_DESKTOP) {
+      var feedback = el('div', 'kb-feedback focusable', 'Diagnóstico');
+      feedback._activate = openDesktopDiagnostic;
+      searchKeyboard.appendChild(feedback);
+    }
 
     /* --- hot search grid (observed "Búsqueda popular", 10 portrait cells) --- */
     renderPopularSearch();
