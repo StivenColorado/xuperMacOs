@@ -60,7 +60,8 @@ var ROOT_CODES = {
   series: 'masnew_series',
   anime: 'masnew_anime',
   kids: 'masnew_kids',
-  free: 'masnew_free'
+  free: 'masnew_free',
+  adult: 'masnew_adult'
 };
 
 var ROOT_CATEGORY = {
@@ -69,7 +70,8 @@ var ROOT_CATEGORY = {
   series: 'serie',
   anime: 'anime',
   kids: 'infantil',
-  free: 'gratis'
+  free: 'gratis',
+  adult: 'adulto'
 };
 
 var DEVICE_FIXED = {

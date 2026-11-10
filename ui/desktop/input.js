@@ -7,11 +7,11 @@
     var node = event.target instanceof Element ? event.target : null;
     var candidates = [];
     while (node && node !== document.body) {
-      if (node.matches('.scrollable, .pc-list, .live-list')) candidates.push(node);
+      if (node.matches('.scrollable, .pc-list, .live-list, .hs-filter-list')) candidates.push(node);
       node = node.parentElement;
     }
     var current = document.querySelector('#screen-home.is-active .home-page.is-current');
-    if (current && candidates.indexOf(current) === -1 && !event.target.closest('.home-tabs')) candidates.push(current);
+    if (current && candidates.indexOf(current) === -1 && !event.target.closest('.home-tabs, .hs-filter-pop')) candidates.push(current);
     for (var i = 0; i < candidates.length; i++) {
       var box = candidates[i];
       var scale = box.offsetWidth ? box.getBoundingClientRect().width / box.offsetWidth : 1;

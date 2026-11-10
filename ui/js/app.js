@@ -335,8 +335,10 @@
     return out;
   }
 
+  var lastVodArgs = null;
   function replaceVod(records, source, portal) {
     if (!records.length) { return false; }
+    lastVodArgs = [records, source, portal];
     var previous = {};
     for (var p = 0; p < VOD.length; p++) { previous[String(VOD[p].id)] = VOD[p]; }
     VOD.splice(0, VOD.length);
@@ -344,6 +346,7 @@
     for (var i = 0; i < records.length; i++) {
       var item = normalizeVod(records[i], i + 1);
       if (portal && records[i].portal !== false) { item._portal = true; }
+      if (!parental.adultOn && isAdultItem(item)) { continue; }
       var old = previous[String(item.id)];
       if (old) {
         /* Keep what the detail/player already learned about this title. */
@@ -906,6 +909,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     compass: ico('<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'),
     novel: ico('<path d="M3 5.5h5.5A3.5 3.5 0 0 1 12 9a3.5 3.5 0 0 1 3.5-3.5H21V19h-5.5A3.5 3.5 0 0 0 12 22a3.5 3.5 0 0 0-3.5-3H3z"/><path d="M12 9v13"/>'),
     mail: ico('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7l8 6 8-6"/>'),
+    adult: ico('<circle cx="12" cy="12" r="9.5"/><text x="12" y="15.2" text-anchor="middle" font-size="8.6" font-weight="700" font-family="Inter, Arial, sans-serif" fill="currentColor" stroke="none">18+</text>'),
     history: ico('<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4v4.5H8M12 8v4.5l3 1.8"/>')
   };
   var UI_ICONS = {
@@ -942,12 +946,13 @@ function portalServiceCall(method, params, done, customTimeout) {
     { label: 'EXPLORAR', page: 7, icon: 'compass' },
     { label: 'HISTORIAL', page: -1, icon: 'history', action: 'history' }
   ];
+  if (window.XUPER_DESKTOP) { TABS.push({ label: '+18', page: 8, icon: 'adult', adult: true }); }
 
   var SETTINGS_ITEMS = [
     { id: 'profile', label: 'Mi cuenta' },
     { id: 'history', label: 'Mi lista' },
     { id: 'share', label: 'Compartir APP' },
-    { id: 'parent', label: 'Bloqueo' },
+    { id: 'parent', label: 'Control parental' },
     { id: 'playback', label: 'Reproducción' },
     { id: 'netdiag', label: 'Diagnóstico' },
     { id: 'feedback', label: 'Ayuda' },
@@ -1053,18 +1058,70 @@ function portalServiceCall(method, params, done, customTimeout) {
     safeLocalWrite(LOCAL_PLAYBACK_KEY, state.playback);
   }
 
+  function favSnapshot(item) {
+    return { title: item.title || item.name || '', poster: item.poster || item.cover || '', series: !!isSeriesItem(item), adult: isAdultItem(item) };
+  }
+
   function toggleFavorite(item) {
     if (!item || !item.id) { return false; }
     var key = String(item.id);
     var on = !state.favs[key];
-    if (on) { state.favs[key] = true; }
+    if (on) { state.favs[key] = favSnapshot(item); }
     else { delete state.favs[key]; }
     localProfile.favs = state.favs;
     safeLocalWrite(LOCAL_PROFILE_KEY, localProfile);
     return on;
   }
 
+  var PARENTAL_KEY = 'xuper_parental_v1';
+  var parental = { pin: '', adultOn: false };
+  try {
+    var savedParental = JSON.parse(localStorage.getItem(PARENTAL_KEY) || 'null');
+    if (savedParental) { parental.pin = String(savedParental.pin || ''); parental.adultOn = !!(savedParental.pin && savedParental.adultOn); }
+  } catch (e) { /* storage unavailable: adult content stays hidden */ }
+  function saveParental() { safeLocalWrite(PARENTAL_KEY, parental); }
+  function isAdultItem(v) {
+    if (!v) { return false; }
+    var text = [v.category, (v.genres || []).join(' '), v.row, v.alias].join(' ').toLowerCase();
+    return /adult|er[oó]tic|xxx|\+18|18\+/.test(text);
+  }
+
   loadLocalProfile();
+
+  var ADULT_ITEMS = [], adultState = 'idle';
+  function loadAdultCatalog() {
+    if (!parental.adultOn || !window.XUPER_DESKTOP) { return; }
+    adultState = 'loading';
+    portalServiceCall('home', { root: 'adult' }, function (error, payload) {
+      if (!parental.adultOn) { return; }
+      if (error || !payload || !payload.items || !payload.items.length) { adultState = 'error'; }
+      else {
+        var byId = {}, list = [];
+        payload.items.forEach(function (raw, i) {
+          var row = String(raw.row || '').trim();
+          var item = byId[raw.id];
+          if (!item) {
+            raw.portal = true;
+            item = normalizeVod(raw, i + 1);
+            item._portal = true;
+            item.genres = [];
+            byId[raw.id] = item;
+            list.push(item);
+          }
+          if (row && item.genres.indexOf(row) === -1) { item.genres.push(row); }
+        });
+        list.forEach(function (item) { if (!item.genres.length) { item.genres = ['Sin clasificar']; } });
+        var rank = function (v) { return (v.synopsis && v.synopsis !== 'Sin sinopsis disponible.' ? 2 : 0) + (v.score && v.score !== '—' ? 1 : 0); };
+        list.forEach(function (v, i) { v._i = i; });
+        list.sort(function (x, y) { return rank(y) - rank(x) || x._i - y._i; });
+        ADULT_ITEMS = list;
+        adultState = 'ready';
+      }
+      for (var pi = 0; pi < pages.length; pi++) {
+        if (pages[pi] && pages[pi]._render && pagesBuilt[pi] && TABS[9] && TABS[9].page === pi) { pages[pi]._render(); }
+      }
+    });
+  }
 
   var homeBuilt = false;
   var pagesEl, pages = [], tabEls = [], notifyEl;
@@ -1277,6 +1334,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     if (target) { target.classList.add('is-active'); }
     state.screen = name;
     if (name === 'home' && window.XUPER_DESKTOP && pages) {
+      refreshBrand();
       var sig = continueSignature();
       for (var pi = 0; pi < pages.length; pi++) {
         if (pages[pi] && pages[pi]._render && pages[pi]._contSig !== sig) { pages[pi]._render(); }
@@ -1736,7 +1794,8 @@ function portalServiceCall(method, params, done, customTimeout) {
   if (window.XUPER_DESKTOP) {
     pageDefs = [buildLivePage, shellPage(['destacado'], 'Destacados', 'Títulos destacados'), shellPage(['pelicula'], 'Películas', 'Más películas'),
                 shellPage(['serie'], 'Series', 'Más series'), shellPage(['infantil', 'kids'], 'Kids', 'Más contenido infantil'), shellPage(['anime'], 'Anime', 'Anime y animación'),
-                shellPage(['novela', 'telenovela'], 'Novelas', 'Más novelas'), buildExplorePage];
+                shellPage(['novela', 'telenovela'], 'Novelas', 'Más novelas'), buildExplorePage,
+                shellPage(['__adult'], 'Contenido +18', 'Más contenido +18')];
   }
 
   function ensurePageBuilt(idx) {
@@ -1765,7 +1824,16 @@ function portalServiceCall(method, params, done, customTimeout) {
     ensurePageBuilt(initialTab);
 
     buildTabs();
+    syncAdultTab();
     buildNotify();
+  }
+
+  function syncAdultTab() {
+    $('home-tabs').classList.toggle('has-adult', parental.adultOn);
+    for (var i = 0; i < tabEls.length; i++) {
+      if (TABS[i] && TABS[i].adult) { tabEls[i].hidden = !parental.adultOn; }
+    }
+    if (!parental.adultOn && TABS[state.tab] && TABS[state.tab].adult) { selectTab(3, false); }
   }
 
   function buildTabs() {
@@ -1813,7 +1881,7 @@ function portalServiceCall(method, params, done, customTimeout) {
             return true;
           }
           if (dir === 'down') {
-            if (idx < tabEls.length - 1 && tabEls[idx + 1]) {
+            if (idx < tabEls.length - 1 && tabEls[idx + 1] && !tabEls[idx + 1].hidden) {
               setFocus(tabEls[idx + 1]);
               if (!window.XUPER_DESKTOP) { selectTab(idx + 1, false); }
             }
@@ -1876,35 +1944,13 @@ function portalServiceCall(method, params, done, customTimeout) {
       }
       notifyEl.appendChild(item);
     }
-    var div = el('div', 'notify-divider');
-    notifyEl.appendChild(div);
-    var wifi = el('div', 'notify-wifi');
-    wifi.innerHTML = '<svg viewBox="0 0 30 22"><path d="M15 19.5a2.1 2.1 0 1 1 0-4.2 2.1 2.1 0 0 1 0 4.2z" fill="currentColor"/><path d="M8.4 12.2a9.6 9.6 0 0 1 13.2 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M4.2 7.6a15.6 15.6 0 0 1 21.6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
-    notifyEl.appendChild(wifi);
-    var time = el('div', 'notify-time');
-    time.id = 'notify-time';
-    notifyEl.appendChild(time);
-    updateClock();
-    setInterval(updateClock, 30000);
-  }
-
-  function updateClock() {
-    var t = $('notify-time');
-    if (!t) { return; }
-    var d = new Date();
-    var h = d.getHours();
-    var ap = h >= 12 ? 'PM' : 'AM';
-    h = h % 12;
-    if (h === 0) { h = 12; }
-    var m = d.getMinutes();
-    t.textContent = h + ':' + pad2(m) + ' ' + ap;
   }
 
   function startOnSavedTab() {
     var saved = 3;
     try {
       var raw = parseInt(localStorage.getItem('xuper_home_tab'), 10);
-      if (raw >= 0 && TABS[raw] && !TABS[raw].action) { saved = raw; }
+      if (raw >= 0 && TABS[raw] && !TABS[raw].action && !(TABS[raw].adult && !parental.adultOn)) { saved = raw; }
     } catch (e) { /* storage unavailable: Series is the default */ }
     if (state.playback.startTab > 0 && TABS[state.playback.startTab - 1]) { saved = state.playback.startTab - 1; }
     selectTab(saved, false);
@@ -3116,6 +3162,11 @@ function portalServiceCall(method, params, done, customTimeout) {
       btn.appendChild(el('span', null, btnDefs[b].label));
       btn._kind = btnDefs[b].kind;
       if (btnDefs[b].kind === 'favorite' && state.favs[String(item.id)]) {
+        if (state.favs[String(item.id)] === true) {
+          state.favs[String(item.id)] = favSnapshot(item);
+          localProfile.favs = state.favs;
+          safeLocalWrite(LOCAL_PROFILE_KEY, localProfile);
+        }
         btn.classList.add('is-selected');
         btn.querySelector('span:last-child').textContent = 'En favoritos';
         icoBox.innerHTML = UI_ICONS.starOn;
@@ -3792,19 +3843,27 @@ function portalServiceCall(method, params, done, customTimeout) {
   }
 
   function buildPlaybackPanel() {
-    var p = panelBase('Configuración global de reproducción');
-    p.appendChild(el('div', 'sp-hr'));
-
-    p.appendChild(el('div', 'sp-global-note', 'Estas preferencias se aplican automáticamente a todas las películas y series nuevas.'));
-    addOptionRow(p, 198, 'Reproductor', ['Normal (directo)', 'Modo fluido'],
+    var p = el('div', 'settings-panel pb-panel');
+    p.appendChild(el('div', 'sp-title', 'Reproducción'));
+    p.appendChild(el('div', 'sp-global-note', 'Estas preferencias se aplican a todas las películas y series nuevas.'));
+    var grid = el('div', 'pb-grid');
+    var video = el('div', 'pb-card');
+    video.appendChild(el('div', 'pb-card-title', 'Video'));
+    addOptionRow(video, null, 'Reproductor', ['Normal (directo)', 'Modo fluido'],
       'streamMode', state.playback.streamMode === 'smooth' ? 1 : 0);
-    addOptionRow(p, 307, 'Formato de pantalla', ['Pantalla completa', 'Normal', '16:9', '4:3'],
+    addOptionRow(video, null, 'Formato de pantalla', ['Pantalla completa', 'Normal', '16:9', '4:3'],
       'screen', state.playback.screen);
-    addOptionRow(p, 416, 'Audio preferido', ['Español', 'Portugués', 'Inglés'],
+    addOptionRow(video, null, 'Audio preferido', ['Español', 'Portugués', 'Inglés'],
       'audio', state.playback.audio);
+    addOptionRow(video, null, 'Apariencia', ['Sólida', 'Translúcida'],
+      'glass', state.playback.glass);
+    addOptionRow(video, null, 'Vista de inicio', ['Última utilizada', 'TV', 'Destacados', 'Películas', 'Series', 'Kids', 'Anime', 'Novelas'],
+      'startTab', state.playback.startTab);
+    grid.appendChild(video);
 
-    p.appendChild(abs(el('div', 'sp-hr'), 0, 535, 1446, 1));
-    p.appendChild(el('div', 'sp-subtitle-h', 'Subtítulos'));
+    var subs = el('div', 'pb-card');
+    var head = el('div', 'pb-card-head');
+    head.appendChild(el('div', 'pb-card-title', 'Subtítulos'));
     var sw = el('div', 'sp-switch focusable ' + (state.playback.subtitle ? 'on' : 'off'));
     sw._activate = function () {
       state.playback.subtitle = !state.playback.subtitle;
@@ -3812,30 +3871,26 @@ function portalServiceCall(method, params, done, customTimeout) {
       saveGlobalPlayback();
       setFocus(sw);
     };
-    p.appendChild(sw);
-
-    addOptionRow(p, 680, 'Idioma', ['Español', 'Portugués', 'Inglés'],
+    head.appendChild(sw);
+    subs.appendChild(head);
+    addOptionRow(subs, null, 'Idioma', ['Español', 'Portugués', 'Inglés'],
       'subLang', state.playback.subLang);
-    addOptionRow(p, 793, 'Tamaño', ['Normal', 'Grande', 'Pequeño'],
+    addOptionRow(subs, null, 'Tamaño', ['Normal', 'Grande', 'Pequeño'],
       'size', state.playback.size);
-    addStyleRow(p, 906);
-    addOptionRow(p, 1019, 'Apariencia', ['Sólida', 'Translúcida'],
-      'glass', state.playback.glass);
-    addOptionRow(p, 1132, 'Vista de inicio', ['Última utilizada', 'TV', 'Destacados', 'Películas', 'Series', 'Kids', 'Anime', 'Novelas'],
-      'startTab', state.playback.startTab);
-    p.style.overflowY = 'auto';
-    p.appendChild(abs(el('div'), 0, 1340, 1, 1));
+    addStyleRow(subs, null);
+    grid.appendChild(subs);
+    p.appendChild(grid);
     return p;
   }
 
   function addOptionRow(panel, top, label, options, group, selected) {
-    var row = el('div', 'pb-row');
-    row.style.top = top + 'px';
+    var row = el('div', 'pb-row pb-flow');
     row.appendChild(el('div', 'pb-label', label));
+    var chips = el('div', 'pb-chips');
+    row.appendChild(chips);
     for (var i = 0; i < options.length; i++) {
       var opt = el('div', 'pb-opt focusable' + (i === selected ? ' is-checked' : ''));
-      opt.style.marginLeft = (i === 0 ? 0 : 28) + 'px';
-      opt.appendChild(el('div', 'radio'));
+            opt.appendChild(el('div', 'radio'));
       opt.appendChild(el('span', null, options[i]));
       opt._group = group;
       opt._index = i;
@@ -3853,36 +3908,36 @@ function portalServiceCall(method, params, done, customTimeout) {
         if (this._group === 'glass') { applyAppearance(true); }
         applyGlobalPlaybackPreferences();
         saveGlobalPlayback();
-        var opts = panel.querySelectorAll('.pb-opt');
+        var opts = panel.closest('.settings-panel').querySelectorAll('.pb-opt');
         for (var o = 0; o < opts.length; o++) {
           if (opts[o]._group === this._group) {
             opts[o].classList.toggle('is-checked', opts[o]._index === this._index);
           }
         }
       };
-      row.appendChild(opt);
+      chips.appendChild(opt);
     }
     panel.appendChild(row);
   }
 
   function addStyleRow(panel, top) {
-    var row = el('div', 'pb-row');
-    row.style.top = top + 'px';
+    var row = el('div', 'pb-row pb-flow');
     row.appendChild(el('div', 'pb-label', 'Estilo'));
+    var chips = el('div', 'pb-chips');
+    row.appendChild(chips);
     var colors = ['#ffffff', '#f6e33f', '#ffffff'];
     for (var i = 0; i < 3; i++) {
       var opt = el('div', 'pb-opt focusable' + (i === state.playback.style ? ' is-checked' : ''));
-      opt.style.marginLeft = (i === 0 ? 0 : 28) + 'px';
-      opt.appendChild(el('div', 'radio'));
+            opt.appendChild(el('div', 'radio'));
       var aa = el('span', null, 'Aa');
       aa.style.color = colors[i];
       if (i === 2) {
         aa.style.background = '#000000';
         aa.style.display = 'inline-block';
-        aa.style.width = '94px';
-        aa.style.height = '50px';
-        aa.style.lineHeight = '50px';
-        aa.style.fontSize = '28px';
+        aa.style.width = '64px';
+        aa.style.height = '36px';
+        aa.style.lineHeight = '36px';
+        aa.style.fontSize = '24px';
       }
       opt.appendChild(aa);
       opt._group = 'style';
@@ -3891,14 +3946,14 @@ function portalServiceCall(method, params, done, customTimeout) {
         state.playback.style = this._index;
         applyGlobalPlaybackPreferences();
         saveGlobalPlayback();
-        var opts = panel.querySelectorAll('.pb-opt');
+        var opts = panel.closest('.settings-panel').querySelectorAll('.pb-opt');
         for (var o = 0; o < opts.length; o++) {
           if (opts[o]._group === 'style') {
             opts[o].classList.toggle('is-checked', opts[o]._index === this._index);
           }
         }
       };
-      row.appendChild(opt);
+      chips.appendChild(opt);
     }
     panel.appendChild(row);
   }
@@ -3946,12 +4001,27 @@ function portalServiceCall(method, params, done, customTimeout) {
 
     var records = [];
     if (historyViewTab === 'history') {
-      records = localProfile.history || [];
+      records = (localProfile.history || []).filter(function (h) { return parental.adultOn || !h.adult; });
     } else if (historyViewTab === 'favs') {
+      var seenFav = {};
       for (var v = 0; v < VOD.length; v++) {
-        if (state.favs && state.favs[VOD[v].id]) {
+        var fk = state.favs && state.favs[VOD[v].id] ? String(VOD[v].id) : '';
+        var vs = VOD[v]._catalogSeasons || [];
+        for (var q = 0; q < vs.length && !fk; q++) { if (state.favs && state.favs[vs[q].id]) { fk = String(vs[q].id); } }
+        if (fk && !seenFav[fk]) {
+          seenFav[fk] = true;
           records.push({ id: VOD[v].id, title: VOD[v].title, poster: VOD[v].poster || VOD[v].cover, series: isSeriesItem(VOD[v]), position: 0 });
         }
+      }
+      var favKeys = Object.keys(state.favs || {});
+      for (var k = 0; k < favKeys.length; k++) {
+        var snap = state.favs[favKeys[k]];
+        if (snap === true) {
+          var hist = localProfile.history || [];
+          for (var hh = 0; hh < hist.length; hh++) { if (String(hist[hh].id) === favKeys[k]) { snap = { title: hist[hh].title, poster: hist[hh].poster, series: hist[hh].series }; break; } }
+        }
+        if (seenFav[favKeys[k]] || favKeys[k].indexOf('live:') === 0 || !snap || snap === true || !snap.title || (snap.adult && !parental.adultOn)) { continue; }
+        records.push({ id: favKeys[k], title: snap.title, poster: snap.poster, series: !!snap.series, position: 0 });
       }
     }
     var total = el('div', 'history-total', 'Total ');
@@ -3972,7 +4042,7 @@ function portalServiceCall(method, params, done, customTimeout) {
           img.src = record.poster || 'assets/original/common/bg_placehoder_vertical.png';
           card.appendChild(img);
           var progress = record.series ? ('Visto hasta ' + (record.episodeNumber ? ('episodio ' + record.episodeNumber) : 'un episodio')) : ('Visto hasta ' + formatTime(record.position || 0));
-          card.appendChild(el('div', 'history-progress', progress));
+          if (historyViewTab === 'history') { card.appendChild(el('div', 'history-progress', progress)); }
           card.appendChild(el('div', 'history-card-title', record.title || 'Contenido'));
           card._activate = function () { openHistoryRecord(record); };
           grid.appendChild(card);
@@ -4012,25 +4082,97 @@ function portalServiceCall(method, params, done, customTimeout) {
   }
 
   function buildParentPanel() {
-    var p = el('div', 'settings-panel');
-    p.appendChild(el('div', 'pl-title', 'Configuraciones del Control Parental'));
-    p.appendChild(el('div', 'pl-tip', window.XUPER_DESKTOP ? 'Control parental no disponible en esta versión. No se aplica ningún bloqueo por PIN.' : 'Ingrese la contraseña de cuatro dígitos e ingrese viendo el programa de bloqueo.'));
-    if (window.XUPER_DESKTOP) { return p; }
-    p.appendChild(el('div', 'pl-label', 'Contraseña inicial:'));
-    var boxes = el('div', 'pl-boxes');
-    for (var i = 0; i < 4; i++) {
-      var b = el('div', 'pl-box focusable');
-      if (window.XUPER_DESKTOP) b.setAttribute('aria-disabled', 'true');
-      b._activate = function () { /* numeric capture not reconstructed */ };
-      boxes.appendChild(b);
-      if (i < 3) { boxes.appendChild(el('div', 'pl-sep')); }
+    var p = panelBase('Control parental');
+    p.classList.add('pb-panel');
+    p.appendChild(el('div', 'sp-global-note', 'Gestione la visibilidad del contenido para adultos en este equipo.'));
+    var box = el('div', 'par-box');
+    p.appendChild(box);
+    var ICON_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><path d="M12 14.5v2"/></svg>';
+    var ICON_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 7.6-1.7"/><path d="M12 14.5v2"/></svg>';
+    var FEATURES = [
+      ['Sección +18 en el menú', 'Aparece en el menú lateral mientras esté habilitado.'],
+      ['Historial protegido', 'No se muestra en «Continuar viendo» ni en los avisos.'],
+      ['Desactivación inmediata', 'Puede ocultarlo nuevamente sin ingresar el PIN.']
+    ];
+    function setAdult(on) {
+      parental.adultOn = on;
+      saveParental();
+      if (lastVodArgs) { replaceVod.apply(null, lastVodArgs); }
+      if (on) { loadAdultCatalog(); } else { ADULT_ITEMS = []; }
+      syncAdultTab();
     }
-    p.appendChild(boxes);
-    p.appendChild(el('div', 'pl-note', ''));
-    var ok = el('div', 'pl-ok focusable', 'OK');
-    if (window.XUPER_DESKTOP) ok.setAttribute('aria-disabled', 'true');
-    ok._activate = function () { /* password validation not reconstructed */ };
-    p.appendChild(ok);
+    function render(message, asking) {
+      clear(box);
+      var card = el('div', 'par-card' + (parental.adultOn ? ' is-on' : ''));
+      var top = el('div', 'par-top');
+      var badge = el('div', 'par-badge');
+      badge.innerHTML = parental.adultOn ? ICON_OPEN : ICON_LOCK;
+      top.appendChild(badge);
+      var text = el('div', 'par-top-text');
+      text.appendChild(el('div', 'par-title', 'Contenido para adultos (+18)'));
+      text.appendChild(el('div', 'par-status', parental.adultOn ? 'Visible' : 'Oculto'));
+      text.appendChild(el('div', 'par-text', parental.adultOn
+        ? 'El contenido para adultos está disponible en este equipo.'
+        : 'El contenido para adultos permanece oculto. Para habilitarlo se requiere un PIN de cuatro dígitos.'));
+      top.appendChild(text);
+      var sw = el('div', 'sp-switch focusable ' + (parental.adultOn ? 'on' : 'off'));
+      sw._activate = function () {
+        if (parental.adultOn) { setAdult(false); render('El contenido para adultos permanece oculto.'); return; }
+        render('', true);
+      };
+      top.appendChild(sw);
+      card.appendChild(top);
+      var feats = el('div', 'par-features');
+      FEATURES.forEach(function (f) {
+        var item = el('div', 'par-feature');
+        item.appendChild(el('div', 'par-feature-title', f[0]));
+        item.appendChild(el('div', 'par-feature-text', f[1]));
+        feats.appendChild(item);
+      });
+      card.appendChild(feats);
+      if (asking) { card.appendChild(pinForm()); }
+      if (message) { card.appendChild(el('div', 'par-msg', message)); }
+      box.appendChild(card);
+    }
+    function pinForm() {
+      var form = el('div', 'par-pin');
+      form.appendChild(el('div', 'par-pin-label', parental.pin ? 'Ingrese su PIN para habilitar' : 'Defina un PIN de cuatro dígitos'));
+      var row = el('div', 'par-pin-row');
+      var digits = [];
+      for (var i = 0; i < 4; i++) { var d = el('div', 'par-digit'); digits.push(d); row.appendChild(d); }
+      var input = el('input', 'par-input focusable');
+      input.type = 'text'; input.inputMode = 'numeric'; input.maxLength = 4; input.autocomplete = 'off';
+      function paint() {
+        for (var k = 0; k < 4; k++) {
+          digits[k].textContent = k < input.value.length ? '•' : '';
+          digits[k].classList.toggle('is-active', k === Math.min(input.value.length, 3));
+        }
+      }
+      input.addEventListener('input', function () { input.value = input.value.replace(/\D/g, ''); err.textContent = ''; paint(); });
+      row.appendChild(input);
+      form.appendChild(row);
+      var err = el('div', 'par-err');
+      form.appendChild(err);
+      var actions = el('div', 'par-actions');
+      var cancel = el('div', 'hs-filter-btn focusable', 'Cancelar');
+      cancel._activate = function () { render(''); };
+      var ok = el('div', 'hs-filter-btn is-primary par-ok focusable', parental.pin ? 'Habilitar' : 'Guardar y habilitar');
+      ok._activate = function () {
+        var v = input.value;
+        if (!/^\d{4}$/.test(v)) { err.textContent = 'El PIN debe contener exactamente cuatro dígitos.'; return; }
+        if (!parental.pin) { parental.pin = v; }
+        else if (parental.pin !== v) { err.textContent = 'El PIN ingresado no es correcto.'; input.value = ''; paint(); return; }
+        setAdult(true);
+        render('El contenido para adultos se ha habilitado.');
+      };
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { ok._activate(); } });
+      actions.appendChild(cancel); actions.appendChild(ok);
+      form.appendChild(actions);
+      paint();
+      setTimeout(function () { input.focus(); }, 0);
+      return form;
+    }
+    render();
     return p;
   }
 
@@ -4459,7 +4601,7 @@ function portalServiceCall(method, params, done, customTimeout) {
   function buildNetdiagPanel() {
     var p = panelBase('Diagnóstico de red');
     p.appendChild(el('div', 'dg-note',
-      'Comprueba si el operador de internet está bloqueando los servidores de XuperTV. ' +
+      'Verifique si el operador de internet está bloqueando los servidores de XuperTV. ' +
       'La aplicación utiliza un DNS seguro (DNS-over-HTTPS) para evitarlo; esta prueba solo lo muestra.'));
     p.appendChild(abs(el('div', 'sp-hr'), 0, 216, 1478, 1));
 
@@ -4876,6 +5018,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       series: !!isSeriesItem(item),
       episodeId: episode && episode.id ? String(episode.id) : '',
       episodeNumber: episode ? (episode.number || episode.seriesNumber || '') : '',
+      adult: isAdultItem(item),
       position: Math.floor(current),
       duration: Math.floor(vodPlaybackDuration() || durationToSeconds(duration) || 0),
       updatedAt: now
@@ -7318,7 +7461,7 @@ function portalServiceCall(method, params, done, customTimeout) {
   }
 
   function continueRecords(limit) {
-    var hist = (localProfile.history || []).filter(isResumable);
+    var hist = (localProfile.history || []).filter(function (h) { return isResumable(h) && !h.adult; });
     hist.sort(function (x, y) { return (y.updatedAt || 0) - (x.updatedAt || 0); });
     return hist.slice(0, limit || 4);
   }
@@ -7873,7 +8016,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     /* Only trust screen.* when it is a true UHD/4K panel (>= 2560).
        Never override an HD/720p viewport (1280×720) with a virtual 1920 panel,
        which would force scale=1.0 and crop 640px on the right and 360px on the bottom. */
-    if (panelW >= 2560 && panelW >= vw * 1.25 && panelH >= vh * 1.25 &&
+    if (!window.XUPER_DESKTOP && panelW >= 2560 && panelW >= vw * 1.25 && panelH >= vh * 1.25 &&
         Math.abs(cssRatio - panelRatio) < 0.03) {
       vw = panelW;
       vh = panelH;
@@ -7974,9 +8117,10 @@ function portalServiceCall(method, params, done, customTimeout) {
   /* Desktop home shell: top bar (brand, search capsule, filter), expanding icon
      rail, and the per-tab page layout (title + genre chips, hero, popular list,
      recommended cards).  Everything comes from the catalog already in memory. */
-  var SEG_LABELS = ['TV', 'Destacados', 'Películas', 'Series', 'Kids', 'Anime', 'Novelas', 'Explorar', 'Historial'];
+  var SEG_LABELS = ['TV', 'Destacados', 'Películas', 'Series', 'Kids', 'Anime', 'Novelas', 'Explorar', 'Historial', '+18'];
   function shellItems(categories) {
     var all = [];
+    if (categories[0] === '__adult') { return parental.adultOn ? ADULT_ITEMS.concat(VOD.filter(isAdultItem)) : []; }
     for (var i = 0; i < categories.length && !all.length; i++) { all = allVodFor(categories[i]); }
     if (!all.length && categories[0] === 'infantil') { all = vodFor('infantil', 60, 0); }
     return all.length ? all : VOD;
@@ -8010,6 +8154,14 @@ function portalServiceCall(method, params, done, customTimeout) {
     h.appendChild(more);
     return h;
   }
+  var GENRE_ES = { 'adult': 'Adultos', 'action': 'Acción', 'adventure': 'Aventura', 'animation': 'Animación', 'anime': 'Anime', 'biography': 'Biografía', 'cartoon': 'Dibujos animados', 'comedy': 'Comedia', 'crime': 'Crimen', 'documentary': 'Documental', 'drama': 'Drama', 'family': 'Familia', 'fantasy': 'Fantasía', 'history': 'Historia', 'horror': 'Terror', 'kids': 'Infantil', 'music': 'Música', 'musical': 'Musical', 'mystery': 'Misterio', 'news': 'Noticias', 'reality': 'Reality', 'romance': 'Romance', 'sci-fi': 'Ciencia ficción', 'science fiction': 'Ciencia ficción', 'sport': 'Deportes', 'sports': 'Deportes', 'thriller': 'Suspenso', 'war': 'Bélica', 'western': 'Wéstern', 'soap': 'Telenovela', 'talk': 'Entrevistas', 'tv movie': 'Película de TV', 'war & politics': 'Bélica y política', 'action & adventure': 'Acción y aventura', 'sci-fi & fantasy': 'Ciencia ficción y fantasía', 'kids & family': 'Infantil y familiar' };
+  function genreEs(name) { return GENRE_ES[String(name).toLowerCase()] || name; }
+  var shellGenres = [], refreshFilter = function () {}, refreshBrand = function () {};
+  function setShellGenres(list) {
+    shellGenres = list;
+    for (var pi = 0; pi < pages.length; pi++) { if (pages[pi] && pages[pi]._render) { pages[pi]._render(); } }
+    refreshFilter();
+  }
   function shellPage(categories, title, catalogTitle) {
     return function (page) {
       var all = shellItems(categories);
@@ -8019,7 +8171,6 @@ function portalServiceCall(method, params, done, customTimeout) {
         for (var g = 0; g < gs.length; g++) { if (gs[g] && gs[g] !== 'Sin clasificar') { count[gs[g]] = (count[gs[g]] || 0) + 1; } }
       }
       var genres = Object.keys(count).sort(function (a, b) { return count[b] - count[a]; }).slice(0, 3);
-      var active = '';
       function tile(v, cls) {
         var n = el('div', cls + ' focusable');
         n._item = v;
@@ -8028,22 +8179,27 @@ function portalServiceCall(method, params, done, customTimeout) {
       }
       function render() {
         clear(page);
-        var items = active ? all.filter(function (v) { return (v.genres || []).indexOf(active) !== -1; }) : all;
+        var items = shellGenres.length ? all.filter(function (v) { return (v.genres || []).some(function (g) { return shellGenres.indexOf(g) !== -1; }); }) : all;
         if (!items.length) { items = all; }
         var head = el('div', 'hs-head');
         head.appendChild(el('div', 'hs-title', title));
         var chips = el('div', 'hs-chips');
         [''].concat(genres).forEach(function (name) {
-          var c = el('div', 'hs-chip focusable' + (name === active ? ' is-active' : ''));
+          var c = el('div', 'hs-chip focusable' + (shellGenres.length === 1 && shellGenres[0] === name || !name && !shellGenres.length ? ' is-active' : ''));
           c.appendChild(el('span', 'hs-chip-dot'));
-          c.appendChild(el('span', null, name || 'Todo'));
-          c._activate = function () { active = name; render(); setFocus(page.querySelector('.hs-chip.is-active')); };
+          c.appendChild(el('span', null, name ? genreEs(name) : 'Todo'));
+          c._activate = function () { setShellGenres(name ? [name] : []); setFocus(page.querySelector('.hs-chip.is-active')); };
           chips.appendChild(c);
         });
         head.appendChild(chips);
         page.appendChild(head);
 
         var hero = items[0];
+        if (!all.length) {
+          page.appendChild(el('div', 'hs-empty', adultState === 'loading' ? 'Cargando contenido +18…'
+            : adultState === 'error' ? 'No fue posible cargar el contenido +18. Verifique su conexión e inténtelo nuevamente.'
+            : 'No hay contenido +18 disponible por el momento.'));
+        }
         if (hero) {
           var h = tile(hero, 'hs-hero hs-art');
           var art = hero.landscape || hero.backdrop || hero.poster;
@@ -8139,15 +8295,119 @@ function portalServiceCall(method, params, done, customTimeout) {
     var home = $('screen-home');
     var bar = el('div', 'hs-topbar');
     var brand = el('div', 'hs-brand');
-    brand.innerHTML = '<span class="hs-logo">' + UI_ICONS.play + '</span><span class="hs-brand-text"><b>Xuper Desktop</b><small>Cliente no oficial</small></span>';
+    refreshBrand = function () {
+      var rec = window.XUPER_DESKTOP ? continueRecords(1)[0] : null;
+      var sig = rec ? rec.id + ':' + rec.episodeId + ':' + Math.floor((rec.position || 0) / 30) : '';
+      if (brand._built && brand._sig === sig) { return; }
+      brand._built = true; brand._sig = sig;
+      clear(brand);
+      brand.className = 'hs-brand' + (rec ? ' is-now focusable' : '');
+      if (!rec) {
+        brand.innerHTML = '<span class="hs-logo">' + UI_ICONS.play + '</span><span class="hs-brand-text"><b>Xuper Desktop</b><small>Cliente no oficial</small></span>';
+        brand._activate = null;
+        return;
+      }
+      var thumb = el('div', 'hs-now-thumb');
+      if (rec.poster) {
+        var timg = el('img');
+        timg.alt = '';
+        timg.src = rec.poster;
+        timg.onerror = function () { this.style.display = 'none'; };
+        thumb.appendChild(timg);
+      }
+      brand.appendChild(thumb);
+      var txt = el('div', 'hs-now-text');
+      txt.appendChild(el('div', 'hs-now-label', 'Continuar viendo'));
+      txt.appendChild(el('div', 'hs-now-title', rec.title || 'Contenido'));
+      txt.appendChild(el('div', 'hs-now-sub', describeRecord(rec, true)));
+      brand.appendChild(txt);
+      var bar = el('div', 'hs-progress');
+      var fill = el('div', 'hs-progress-fill');
+      fill.style.width = (rec.duration ? Math.min(100, Math.round(rec.position * 100 / rec.duration)) : 0) + '%';
+      bar.appendChild(fill);
+      brand.appendChild(bar);
+      brand.title = 'Continuar: ' + (rec.title || '');
+      brand._activate = function () { resumeFromRecord(rec); };
+    };
+    refreshBrand();
     var search = el('div', 'hs-search focusable');
     search.innerHTML = UI_ICONS.search + '<span>Buscar películas o series</span>';
     search._activate = openSearch;
-    var filter = el('div', 'hs-filter');
-    filter.innerHTML = '<span>Filtrar</span>' + UI_ICONS.chevronDown;
-    filter.setAttribute('aria-disabled', 'true');
-    filter.title = 'Filtros no disponibles en esta versión. Utilice la búsqueda por título.';
-    bar.appendChild(brand); bar.appendChild(search); bar.appendChild(filter);
+    var filter = el('div', 'hs-filter focusable');
+    var pop = el('div', 'hs-filter-pop');
+    var draft = [];
+    function popOptions(query) {
+      var list = pop.querySelector('.hs-filter-list');
+      clear(list);
+      var q = norm(query || '');
+      var shown = 0;
+      pop._names.forEach(function (name) {
+        if (q && norm(name).indexOf(q) === -1) { return; }
+        shown++;
+        var opt = el('div', 'hs-filter-opt focusable' + (draft.indexOf(name) !== -1 ? ' is-checked' : ''));
+        opt.appendChild(el('span', 'hs-filter-box'));
+        opt.appendChild(el('span', null, name));
+        opt._activate = function () {
+          var at = draft.indexOf(name);
+          if (at === -1) { draft.push(name); } else { draft.splice(at, 1); }
+          opt.classList.toggle('is-checked', at === -1);
+        };
+        list.appendChild(opt);
+      });
+      if (!shown) { list.appendChild(el('div', 'hs-filter-empty', 'No se encontraron categorías.')); }
+    }
+    filter._activate = function () {
+      if (pop.classList.contains('is-open')) { pop.classList.remove('is-open'); return; }
+      clear(pop);
+      pop.style.left = filter.offsetLeft + 'px';
+      var count = {};
+      for (var i = 0; i < VOD.length; i++) {
+        var gs = VOD[i].genres || [];
+        for (var g = 0; g < gs.length; g++) { if (gs[g] && gs[g] !== 'Sin clasificar') { count[gs[g]] = (count[gs[g]] || 0) + 1; } }
+      }
+      var groups = {}, total = {};
+      Object.keys(count).forEach(function (raw) {
+        var label = genreEs(raw);
+        (groups[label] = groups[label] || []).push(raw);
+        total[label] = (total[label] || 0) + count[raw];
+      });
+      pop._groups = groups;
+      pop._names = Object.keys(groups).sort(function (x, y) { return total[y] - total[x]; });
+      draft = [];
+      shellGenres.forEach(function (raw) { if (draft.indexOf(genreEs(raw)) === -1) { draft.push(genreEs(raw)); } });
+      var input = el('input', 'hs-filter-search');
+      input.type = 'text'; input.placeholder = 'Buscar categoría'; input.autocomplete = 'off';
+      input.addEventListener('input', function () { popOptions(input.value); });
+      pop.appendChild(input);
+      pop.appendChild(el('div', 'hs-filter-list scrollable'));
+      var foot = el('div', 'hs-filter-foot');
+      var clearBtn = el('div', 'hs-filter-btn focusable', 'Limpiar');
+      clearBtn._activate = function () { draft = []; popOptions(input.value); };
+      var applyBtn = el('div', 'hs-filter-btn is-primary focusable', 'Aplicar');
+      applyBtn._activate = function () {
+        var raw = [];
+        draft.forEach(function (label) { raw = raw.concat(pop._groups[label] || []); });
+        pop.classList.remove('is-open');
+        setShellGenres(raw);
+      };
+      foot.appendChild(clearBtn); foot.appendChild(applyBtn);
+      pop.appendChild(foot);
+      popOptions('');
+      pop.classList.add('is-open');
+      setTimeout(function () { input.focus(); }, 0);
+    };
+    refreshFilter = function () {
+      var labels = [];
+      shellGenres.forEach(function (raw) { if (labels.indexOf(genreEs(raw)) === -1) { labels.push(genreEs(raw)); } });
+      var label = !labels.length ? 'Filtrar' : labels.length === 1 ? labels[0] : 'Filtros (' + labels.length + ')';
+      filter.innerHTML = '<span>' + label + '</span>' + UI_ICONS.chevronDown;
+      filter.classList.toggle('is-active', shellGenres.length > 0);
+    };
+    refreshFilter();
+    document.addEventListener('mousedown', function (e) {
+      if (pop.classList.contains('is-open') && !closest(e.target, '.hs-filter-pop') && !closest(e.target, '.hs-filter')) { pop.classList.remove('is-open'); }
+    }, true);
+    bar.appendChild(brand); bar.appendChild(search); bar.appendChild(filter); bar.appendChild(pop);
     home.appendChild(bar);
     var rail = $('home-tabs');
     /* Desktop labels (normal capitalization) and native tooltips for the rail. */
@@ -8537,6 +8797,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     portalServiceCall('prewarm', {}, function () {});
     startWelcome();
     loadVodCatalog();
+    loadAdultCatalog();
     loadLiveChannels();
 
     window.__xuper = {

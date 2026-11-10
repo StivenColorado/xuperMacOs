@@ -123,7 +123,7 @@ async function start() {
   try { autoPip = JSON.parse(fs.readFileSync(pipFile(), 'utf8')).auto !== false; } catch { /* default on */ }
   windowRef.on('blur', () => { if (autoPip) pip('enter'); });
   windowRef.on('focus', () => pip('leave'));
-  windowRef.once('ready-to-show', () => windowRef.show());
+  windowRef.once('ready-to-show', () => { windowRef.maximize(); windowRef.show(); });
   // The green button or Esc on macOS leaves fullscreen without our toggle.
   windowRef.on('enter-full-screen', () => { fullscreenRequested = true; });
   windowRef.on('leave-full-screen', () => { fullscreenRequested = false; });
