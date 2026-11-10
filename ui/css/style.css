@@ -4707,3 +4707,5 @@ html.glass #screen-settings, html.glass #screen-detail, html.glass #screen-searc
 .par-err { min-height: 28px; margin-bottom: 10px; font-size: 21px; color: var(--c-orange); }
 .par-actions { display: flex; gap: 12px; width: 460px; }
 .par-card > .par-msg { position: relative; margin: 22px 0 0; font-size: 21px; color: var(--muted); }
+.notify-item.personal { margin-left: 0; }
+.home-notify { padding: 8px; box-sizing: border-box; width: 76px; }
