@@ -3221,7 +3221,9 @@ function portalServiceCall(method, params, done, customTimeout) {
               setPlayerStatus('Cargando temporada…');
               portalServiceCall('detail', { contentId: targetSeason.id }, function (err, payload) {
                 if (!err && payload && payload.returnValue !== false) {
+                  var allSeasons = item.seasons;
                   if (payload.item) { mergeDetail(item, payload.item); }
+                  item.seasons = allSeasons;
                   item.episodes = payload.episodes || [];
                   item.seasonId = targetSeason.id;
                   targetSeason._episodes = item.episodes;
