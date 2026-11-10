@@ -88,10 +88,9 @@
       var app = window.__xuper;
       if (!app) return;
       if (app.state.screen !== 'player' && app.state.screen !== 'detail') playback.hidden = true;
-      badge.hidden = app.state.screen === 'player';
-      if (app.portal && app.portal.error) badge.textContent = 'Catálogo guardado · no se pudo actualizar desde el servicio';
-      else if (app.portal && app.portal.lastSync) badge.textContent = 'Xuper Desktop · catálogo actualizado';
-      else badge.textContent = 'Catálogo guardado · conexión pendiente';
+      var failed = !!(app.portal && app.portal.error);
+      badge.hidden = app.state.screen === 'player' || !failed;
+      if (failed) badge.textContent = 'Catálogo guardado · no se pudo actualizar desde el servicio';
     }, 1200);
   });
 })();

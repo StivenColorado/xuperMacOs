@@ -1276,6 +1276,12 @@ function portalServiceCall(method, params, done, customTimeout) {
     var target = $('screen-' + name);
     if (target) { target.classList.add('is-active'); }
     state.screen = name;
+    if (name === 'home' && window.XUPER_DESKTOP && pages) {
+      var sig = continueSignature();
+      for (var pi = 0; pi < pages.length; pi++) {
+        if (pages[pi] && pages[pi]._render && pages[pi]._contSig !== sig) { pages[pi]._render(); }
+      }
+    }
     if (name !== 'player' && state.episodeBrowserOpen) { closeEpisodeBrowser(true); }
     if (name !== 'player' && state.categoryPickerOpen) { closeCategoryPicker(true); }
     if (name !== 'player' && name !== 'detail') {
@@ -6736,11 +6742,15 @@ function portalServiceCall(method, params, done, customTimeout) {
       clearPendingSeek();
       try { playerVideo.currentTime = t; } catch (eJump) { /* ignore */ }
       setPlayerStatus('');
+      var started = playerVideo.play();
+      if (started && started.catch) { started.catch(function () { /* user can resume manually */ }); }
       return;
     }
     if (Date.now() > pendingSeek.until) {
       clearPendingSeek();
       setPlayerStatus('No fue posible llegar a ese minuto. Reproduzca desde el inicio o cambie al Modo fluido.');
+      var resumed = playerVideo.play();
+      if (resumed && resumed.catch) { resumed.catch(function () { /* ignore */ }); }
       setTimeout(function () { if (!state.streamError) { setPlayerStatus(''); } }, 6000);
     }
   }
@@ -6754,6 +6764,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     clearPendingSeek();
     pendingSeek = { t: t, until: Date.now() + 90000 };
     pendingSeekTimer = setInterval(tryPendingSeek, 1000);
+    try { playerVideo.pause(); } catch (ePause) { /* ignore */ }
     setPlayerStatus('Preparando el índice del vídeo para continuar en ' + formatTime(t) + '…');
   }
   function flushSeek() {
@@ -7082,6 +7093,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     };
     playerVideo.onplaying = function () {
       vodStarted = true;
+      if (pendingSeek) { try { playerVideo.pause(); } catch (eHold) { /* ignore */ } return; }
       if (vodStartTimer) { clearTimeout(vodStartTimer); vodStartTimer = null; }
       if (state.playerMode === 'vod' && vodUsedAlternative) {
         vodUsedAlternative = false;
@@ -7089,6 +7101,17 @@ function portalServiceCall(method, params, done, customTimeout) {
       }
       hideNextEpisodeLoading();
       clearStatus();
+      try {
+        var cur = state.playerItem;
+        if (cur && navigator.mediaSession) {
+          var ep = state.playerEpisode;
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: (cur.title || '') + (ep && ep.number ? ' · Episodio ' + ep.number : ''),
+            artist: 'Xuper Desktop',
+            artwork: cur.poster ? [{ src: cur.poster }] : []
+          });
+        }
+      } catch (eMeta) { /* optional */ }
     };
     playerVideo.onended = function () {
       if (state.playerMode === 'vod') { advanceToNextEpisode(); }
@@ -7304,6 +7327,83 @@ function portalServiceCall(method, params, done, customTimeout) {
 
   /* Seasons are separate catalog items ("… T1", "… T2"); progress belongs to the series. */
   function resumeSeriesKey(title) { return norm(String(title || '').replace(/\s*T\d+\s*$/i, '')); }
+
+  function isResumable(h) {
+    if (!h || !h.id || (h.series && !h.episodeId)) { return false; }
+    var pos = h.position || 0, dur = h.duration || 0;
+    return pos >= 30 && !(dur && pos > dur - 60);
+  }
+
+  function continueRecords(limit) {
+    var hist = (localProfile.history || []).filter(isResumable);
+    hist.sort(function (x, y) { return (y.updatedAt || 0) - (x.updatedAt || 0); });
+    return hist.slice(0, limit || 4);
+  }
+
+  function continueSignature() {
+    return continueRecords(4).map(function (h) { return h.id + ':' + h.episodeId + ':' + Math.floor((h.position || 0) / 30); }).join('|');
+  }
+
+  /* A double click on "Continuar" must not land on whatever the new screen shows under the pointer. */
+  function shieldClicks() {
+    var until = Date.now() + 800;
+    function block(e) {
+      if (Date.now() < until) { e.stopPropagation(); e.preventDefault(); }
+      else { document.removeEventListener('click', block, true); }
+    }
+    document.addEventListener('click', block, true);
+    setTimeout(function () { document.removeEventListener('click', block, true); }, 900);
+  }
+
+  function resumeFromRecord(rec) {
+    shieldClicks();
+    forcedResume = { id: rec.id, seconds: rec.position };
+    openHistoryRecord(rec);
+  }
+
+  function describeRecord(rec, short) {
+    var ep = rec.series && rec.episodeNumber ? (short ? 'Ep. ' : 'Episodio ') + rec.episodeNumber + ' · ' : '';
+    return ep + (short ? '' : 'minuto ') + formatTime(rec.position) + (!short && rec.duration ? ' de ' + formatTime(rec.duration) : '');
+  }
+
+  var startupResumeDone = false;
+  function askContinueOnStart() {
+    if (startupResumeDone || !window.XUPER_DESKTOP || state.screen !== 'home') { return; }
+    startupResumeDone = true;
+    var rec = continueRecords(1)[0];
+    if (!rec) { return; }
+    var toast = el('div', 'resume-toast');
+    toast.setAttribute('role', 'status');
+    var main = el('div', 'rt-main');
+    if (rec.poster) {
+      var thumb = el('img', 'rt-thumb');
+      thumb.alt = '';
+      thumb.src = rec.poster;
+      thumb.onerror = function () { this.style.display = 'none'; };
+      main.appendChild(thumb);
+    }
+    var info = el('div', 'rt-info');
+    info.appendChild(el('div', 'rt-title', 'Continuar viendo'));
+    info.appendChild(el('div', 'rt-text', rec.title || 'Contenido'));
+    info.appendChild(el('div', 'rt-sub', describeRecord(rec, true)));
+    main.appendChild(info);
+    toast.appendChild(main);
+    var actions = el('div', 'rt-actions');
+    var go = el('button', 'rt-btn rt-go', 'Continuar');
+    var no = el('button', 'rt-btn', 'Descartar');
+    go.type = no.type = 'button';
+    actions.appendChild(go); actions.appendChild(no);
+    toast.appendChild(actions);
+    document.body.appendChild(toast);
+    var timer = setTimeout(close, 10000);
+    function close() {
+      clearTimeout(timer);
+      toast.classList.add('is-leaving');
+      setTimeout(function () { if (toast.parentNode) { toast.parentNode.removeChild(toast); } }, 220);
+    }
+    go.addEventListener('click', function () { close(); resumeFromRecord(rec); });
+    no.addEventListener('click', close);
+  }
 
   function resumeRecordFor(item) {
     if (!item || !item.id) { return null; }
@@ -8014,9 +8114,39 @@ function portalServiceCall(method, params, done, customTimeout) {
         });
         rec.appendChild(cards);
         page.appendChild(rec);
-        appendCatalogGrid(page, items, 800, catalogTitle);
+        var seen = window.XUPER_DESKTOP ? continueRecords(4) : [];
+        page._contSig = continueSignature();
+        if (seen.length) {
+          var cont = el('div', 'hs-cont');
+          var chead = el('div', 'hs-sec-head');
+          chead.appendChild(el('div', 'hs-sec-title', 'Continuar viendo'));
+          cont.appendChild(chead);
+          var ccards = el('div', 'hs-cards');
+          seen.forEach(function (r) {
+            var card = el('div', 'hs-card focusable');
+            card._activate = function () { resumeFromRecord(r); };
+            card.appendChild(artImg('hs-card-img', r.poster));
+            var row = el('div', 'hs-card-row');
+            var txt = el('div', 'hs-card-text');
+            txt.appendChild(el('div', 'hs-card-title', r.title));
+            txt.appendChild(el('div', 'hs-card-sub', describeRecord(r, true)));
+            row.appendChild(txt);
+            row.appendChild(el('span', 'hs-pill', 'Continuar'));
+            card.appendChild(row);
+            var bar = el('div', 'hs-progress');
+            var fill = el('div', 'hs-progress-fill');
+            fill.style.width = (r.duration ? Math.min(100, Math.round(r.position * 100 / r.duration)) : 0) + '%';
+            bar.appendChild(fill);
+            card.appendChild(bar);
+            ccards.appendChild(card);
+          });
+          cont.appendChild(ccards);
+          page.appendChild(cont);
+        }
+        appendCatalogGrid(page, items, seen.length ? 1080 : 800, catalogTitle);
         schedulePosterMemoryPass();
       }
+      page._render = render;
       render();
     };
   }
@@ -8490,6 +8620,8 @@ function portalServiceCall(method, params, done, customTimeout) {
     } else {
       startOnSavedTab();
     }
+
+    if (screen === 'home' && map.tab === undefined) { setTimeout(askContinueOnStart, 900); }
 
     if (screen === 'detail') {
       openDetail(VOD[parseInt(map.vod, 10) || 0]);

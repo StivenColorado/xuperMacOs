@@ -4580,3 +4580,23 @@ html.glass #screen-settings, html.glass #screen-detail, html.glass #screen-searc
 .detail-score { padding-top: 12px; }
 .detail-row { text-overflow: ellipsis; }
 .hs-hero { right: calc(44% + 28px); }
+
+.hs-cont { position: absolute; left: 40px; right: 40px; top: 790px; height: 256px; }
+.hs-card { position: relative; }
+.hs-progress { position: absolute; left: 12px; right: 12px; top: 124px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .25); overflow: hidden; }
+.hs-progress-fill { height: 100%; background: var(--c-orange); }
+
+.resume-toast { position: fixed; right: 20px; bottom: 20px; width: 340px; padding: 16px 18px; border-radius: 20px; background: rgba(26, 20, 22, .94); border: 1px solid var(--line-hi); box-shadow: var(--shadow); color: #fff; z-index: 900; animation: rt-in .22s ease-out; }
+.resume-toast.is-leaving { opacity: 0; transform: translateY(8px); transition: opacity .2s ease, transform .2s ease; }
+.rt-title { font-size: 13px; font-weight: 600; color: var(--muted); }
+.rt-text { margin-top: 4px; font-size: 15px; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-actions { display: flex; gap: 8px; margin-top: 12px; }
+.rt-btn { flex: 1; height: 34px; border: 1px solid var(--line-hi); border-radius: 17px; background: var(--card); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+.rt-btn:hover { background: var(--card-hi); }
+.rt-go { background: var(--c-orange); border-color: transparent; color: var(--ink); }
+@keyframes rt-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+.rt-main { display: flex; gap: 12px; align-items: center; }
+.rt-thumb { flex: 0 0 auto; width: 52px; height: 76px; border-radius: 10px; object-fit: cover; background: rgba(255, 255, 255, .08); }
+.rt-info { min-width: 0; }
+.rt-sub { margin-top: 2px; font-size: 13px; color: var(--muted); }
