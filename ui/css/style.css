@@ -4719,3 +4719,7 @@ html.glass #screen-settings, html.glass #screen-detail, html.glass #screen-searc
 
 .detail-grid { height: auto !important; overflow: visible; }
 .detail-grid .cell:nth-child(n+8) { display: none; }
+
+.hs-search-input { display: none; flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: #fff; font: inherit; }
+.hs-search.is-tv .hs-search-input { display: block; }
+.hs-search.is-tv > span { display: none; }

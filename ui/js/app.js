@@ -1120,11 +1120,13 @@ function portalServiceCall(method, params, done, customTimeout) {
       for (var pi = 0; pi < pages.length; pi++) {
         if (pages[pi] && pages[pi]._render && pagesBuilt[pi] && TABS[9] && TABS[9].page === pi) { pages[pi]._render(); }
       }
+      if (searchHotGrid && state.searchAdult) { renderPopularSearch(); }
     });
   }
 
   var homeBuilt = false;
   var pagesEl, pages = [], tabEls = [], notifyEl;
+  var liveFilter = '';
   var liveRows = [], liveInfoText, liveMain, liveFocus, liveList;
   var detailLeft, detailPlayer, detailButtons, detailBottom;
   var searchKeyboard, searchHot, searchResults, searchEmpty, searchHotGrid,
@@ -2484,6 +2486,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     }
     for (var i = 0; i < CHANNELS.length; i++) {
       if (favOnly && !CHANNELS[i].fav) { continue; }
+      if (liveFilter && norm(CHANNELS[i].name || '').indexOf(liveFilter) === -1) { continue; }
       var row = el('div', 'live-row focusable');
       row._channel = i;
       var icon = el('div', 'row-icon');
@@ -2502,8 +2505,9 @@ function portalServiceCall(method, params, done, customTimeout) {
       row._activate = (function (idx) {
         return function () { setChannel(idx, true); openPlayer('live'); };
       })(i);
-      row._onMove = (function (idx) {
+      row._onMove = (function (rowEl) {
         return function (dir) {
+          var idx = liveRows.indexOf(rowEl);
           if (dir === 'left') {
             if (liveFocus) { setFocus(liveFocus); }
             else if (tabEls[0]) { setFocus(tabEls[0]); }
@@ -2523,10 +2527,11 @@ function portalServiceCall(method, params, done, customTimeout) {
           }
           return false;
         };
-      })(i);
+      })(row);
       liveList.appendChild(row);
       liveRows.push(row);
     }
+    if (!liveRows.length) { liveList.appendChild(el('div', 'live-list-status', 'No se encontraron canales')); }
     if (CHANNELS[state.channel] && liveInfoText) {
       liveInfoText.textContent = CHANNELS[state.channel].name;
     }
@@ -3552,6 +3557,7 @@ function portalServiceCall(method, params, done, customTimeout) {
   }
 
   function popularSearchItems() {
+    if (state.searchAdult) { return parental.adultOn ? ADULT_ITEMS.concat(VOD.filter(isAdultItem)).slice(0, 10) : []; }
     var featured = allVodFor('destacado');
     var out = featured && featured.length ? featured.slice(0, 10) : [];
     if (!out.length) { out = hotSearches(); }
@@ -8363,10 +8369,19 @@ function portalServiceCall(method, params, done, customTimeout) {
     refreshBrand();
     var search = el('div', 'hs-search focusable');
     search.innerHTML = UI_ICONS.search + '<span>Buscar películas o series</span>';
-    search._activate = openSearch;
+    var channelInput = el('input', 'hs-search-input');
+    channelInput.type = 'text'; channelInput.placeholder = 'Buscar canales'; channelInput.autocomplete = 'off';
+    channelInput.addEventListener('input', function () { liveFilter = norm(channelInput.value.trim()); renderLiveRows(); });
+    search.appendChild(channelInput);
+    var inTvTab = function () { return !!(TABS[state.tab] && TABS[state.tab].page === 0); };
+    search._activate = function () { if (inTvTab()) { channelInput.focus(); } else { openSearch(); } };
     refreshSearchScope = function () {
       var span = search.querySelector('span');
       if (span) { span.textContent = inAdultTab() ? 'Buscar contenido +18' : 'Buscar películas o series'; }
+      var tv = inTvTab();
+      search.classList.toggle('is-tv', tv);
+      if (!tv && liveFilter) { liveFilter = ''; channelInput.value = ''; renderLiveRows(); }
+      if (filter) { filter.style.display = tv ? 'none' : ''; }
       refreshFilter();
     };
     refreshSearchScope();
@@ -8442,6 +8457,7 @@ function portalServiceCall(method, params, done, customTimeout) {
       filter.classList.toggle('is-active', shellGenres.length > 0);
     };
     refreshFilter();
+    refreshSearchScope();
     document.addEventListener('mousedown', function (e) {
       if (pop.classList.contains('is-open') && !closest(e.target, '.hs-filter-pop') && !closest(e.target, '.hs-filter')) { pop.classList.remove('is-open'); }
     }, true);
