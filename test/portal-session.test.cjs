@@ -7,13 +7,14 @@ const vm = require('node:vm');
 
 function client() {
   const timers = new Map(); let clock = 0; let serial = 0;
-  const context = vm.createContext({ module: { exports: {} }, exports: {}, Buffer,
-    require(id) { if (id === './dnsx') return {}; if (id === './media-duration') return require('../service/media-duration.js'); if (/^(crypto|https|http|url)$/.test(id)) return require(id); throw Error(id); },
+  const context = vm.createContext({ module: { exports: {} }, exports: {}, Buffer, __dirname: '/nonexistent',
+    require(id) { if (id === './dnsx') return {}; if (id === './media-duration') return require('../service/media-duration.js'); if (/^(crypto|https|http|url|fs|os|path)$/.test(id)) return require(id); throw Error(id); },
     console: { log() {} }, setTimeout(fn, delay) { const id = ++serial; timers.set(id, { at: clock + delay, fn }); return id; },
     clearTimeout(id) { timers.delete(id); }, Date: class extends Date { static now() { return clock; } }
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../service/magis.js'), 'utf8') +
-    '\nmodule.exports.test = {setCall: function(fn){call=fn},setPost: function(fn){post=fn},call:call,session:session};', context);
+    '\nmodule.exports.test = {setCall: function(fn){call=fn},setPost: function(fn){post=fn},setRescue: function(fn){rescueSeed=fn},call:call,session:session};', context);
+  context.module.exports.test.setRescue((tried, done) => done(new Error('sin semillas disponibles')));
   return { ...context.module.exports, tick(ms) {
     const target = clock + ms;
     while (true) { const next = [...timers].filter(([, t]) => t.at <= target).sort((a,b)=>a[1].at-b[1].at)[0];
@@ -42,6 +43,16 @@ test('activation denial reaches every caller without a recursive retry or import
   c.tick(120000);
   assert.equal(requests.length,2); assert.equal(answers.length,2);
   assert.ok(answers.every(e=>e===denied)); assert.equal(c.test.session.ready,false);
+});
+
+test('failed activation falls back to a published seed session', () => {
+  const c=client(); const requests=[]; const answers=[];
+  c.test.setCall((route, body, opts, done)=>requests.push({route,done}));
+  c.test.setRescue((tried, done)=>{ c.test.session.userId='seed-user'; c.test.session.userToken='seed-token'; c.test.session.ready=true; done(null,{}); });
+  c.ensureSession(err=>answers.push(err));
+  const denied=Error('v3/snToken -> portal200001'); denied.portalCode='portal200001';
+  requests[0].done(denied);
+  assert.equal(answers.length,1); assert.equal(answers[0],null); assert.equal(c.test.session.userId,'seed-user');
 });
 
 test('stalled activation times out once and a late answer cannot authorize the next attempt', () => {

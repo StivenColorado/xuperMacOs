@@ -11,6 +11,7 @@
 var Service = require('webos-service');
 var pkg = require('./package.json');
 var magis = require('./magis');
+magis.startSeedRefresh();
 var proxy = require('./proxy');
 var relay = require('./ffmpeg-relay');
 var mediaDuration = require('./media-duration');

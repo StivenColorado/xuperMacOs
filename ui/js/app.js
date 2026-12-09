@@ -5083,8 +5083,11 @@ function portalServiceCall(method, params, done, customTimeout) {
 
   function openHistoryRecord(record) {
     if (!record) { return; }
+    var recTitle = norm(record.title || '');
     for (var i = 0; i < VOD.length; i++) {
-      if (String(VOD[i].id) === String(record.id)) {
+      if (String(VOD[i].id) !== String(record.id)) { continue; }
+      var vodTitle = norm(VOD[i].title || '');
+      if (!recTitle || !vodTitle || vodTitle.indexOf(recTitle) !== -1 || recTitle.indexOf(vodTitle) !== -1) {
         pendingHistoryRecord = record;
         openDetail(VOD[i]);
         return;

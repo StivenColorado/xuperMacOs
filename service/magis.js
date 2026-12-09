@@ -20,16 +20,21 @@
 var crypto = require('crypto');
 var https = require('https');
 var http = require('http');
+var fs = require('fs');
+var os = require('os');
+var path = require('path');
 var url = require('url');
 var dnsx = require('./dnsx');
 
 /* --------------------------------------------------------------- constants */
-var KEY_HEX = 'e7af1ed7de1ffddd7bd3fe37ebdffde9ef3fe1ae39edfeb8';
+var KEY_HEX = 'db5ddfdb869cff5e1beffe1cd37fdadb4f7fdfcdde69dd5b';
 var HOSTS = [
+  'edastu.udigkkrc.com',
+  'brkhzs.udigkkrc.com',
+  'mptec.dhkrxuzcy.com',
   'ftmrmy.jdfey0cd.com',
   'fuxok.nguvmqhpk.com',
   'eajmnp.hcgv1dt8.com',
-  'mptec.dhkrxuzcy.com',
   'hinumz.a878kkoyc.com',
   'krdwvd.swcaw7qx.com',
   'osuhk.m3x8o50te.com',
@@ -37,16 +42,30 @@ var HOSTS = [
 ];
 var PORTAL_CODE = 'masnew';
 var APP_ID = 'com.android.msandroid';
-var APK_VERSION = '49902';
-var SPKG_VER = '2024-09-10 06:25:30_33_13_';
-var APK_VER_HEADER = '43404';
+var APK_VERSION = '49920';
+var SPKG_VER = '2024-12-06 10:43:45_33_13_';
+var APK_VER_HEADER = '49920';
 var USER_AGENT = 'okhttp/3.12.12';
 var CONTENT_TYPE = 'application/json;charset=utf-8';
 var SNTOKEN_SALT = 'ntFT65w6itH!lHCPw7D=@qnsFC5adD28';
+var CLIENT_META_SALT = '213f24ac-14b7-4c03-a209-383ead1b014f';
 var FIXED_MAC = '02:00:00:00:00:00';
 var FIXED_RESERVE1 = '583442714b345572434a4d5769637461545a735936413d3d';
 var FIXED_DRM_ID = '0iSGEyv2EqiS/nqI/I3hqdu12irw5Q3/uqrWvRFx9bM=';
 var UA_CDN = 'Ranger/4.9.4-17294ac0';
+
+var SEED_URL = 'https://raw.githubusercontent.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/seeds/seeds.json';
+var SEED_FILE = path.join(os.tmpdir(), 'xuper-seeds.json');
+var SEED_DEAD_FILE = path.join(os.tmpdir(), 'xuper-seeds-dead.json');
+var SEED_MAX = 200;
+var SEED_MIN_LIFE_MS = 5 * 60 * 1000;
+var SEED_POOL_FRESH_MS = 10 * 60 * 1000;
+var SEED_LOW_POOL = 10;
+var SEED_FAILED_COOLDOWN_MS = 30 * 1000;
+var SEED_RESCUE_ROUNDS = 3;
+var SEED_REFRESH_MS = 15 * 60 * 1000;
+var SEED_STALE_MS = 3 * 60 * 60 * 1000;
+var DEAD_SEED_MS = 6 * 60 * 60 * 1000;
 
 var RATE_MS = 450;          // portal pacing (observed safe value)
 var REQUEST_TIMEOUT = 20000;
@@ -117,6 +136,14 @@ function randomHex(bytes) {
   return crypto.randomBytes(bytes).toString('hex');
 }
 
+function randomUuidV4() {
+  var b = crypto.randomBytes(16);
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  var hex = b.toString('hex');
+  return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);
+}
+
 /* ----------------------------------------------------------------- helpers */
 function text(value) {
   if (value === null || value === undefined) { return ''; }
@@ -151,10 +178,138 @@ function genresOf(asset) {
 }
 
 /* ----------------------------------------------------------------- session */
-var session = { sn: '', userId: '', userToken: '', snToken: '', ready: false, busy: false };
+var session = { sn: '', userId: '', userToken: '', snToken: '', ready: false, busy: false, seed: null, usesSeed: false };
 var sessionWaiters = null;
 var queue = [];
 var lastCallAt = 0;
+
+/* ------------------------------------------------------------------- seeds */
+/* Cuando el portal rechaza la activación del dispositivo (p. ej. portal200001
+   o bloqueo regional) se adopta una sesión anónima pre-generada publicada en
+   la rama `seeds` del upstream. */
+var seedPool = [];
+var seedsAt = 0;
+var seedInflight = false;
+var seedWaiters = [];
+var lastSeedFailure = 0;
+var deadSeeds = {};
+
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; }
+}
+
+function writeJson(file, value) {
+  try { fs.writeFileSync(file, JSON.stringify(value)); } catch (e) { /* tmp no escribible: solo se pierde la persistencia */ }
+}
+
+function seedKey(seed) {
+  return trim(seed && seed.sn) + '|' + trim(seed && seed.userToken).slice(-6);
+}
+
+function markSeedDead(seed) {
+  var key = seedKey(seed);
+  if (key === '|') { return; }
+  deadSeeds[key] = Date.now();
+  writeJson(SEED_DEAD_FILE, deadSeeds);
+}
+
+function usableSeeds(tried) {
+  var out = [];
+  for (var i = 0; i < seedPool.length; i++) {
+    var seed = seedPool[i];
+    var key = seedKey(seed);
+    var deadAt = deadSeeds[key];
+    if (!trim(seed.userId) || !trim(seed.userToken)) { continue; }
+    if (seed.exp > 0 && seed.exp * 1000 - Date.now() < SEED_MIN_LIFE_MS) { continue; }
+    if (typeof deadAt === 'number' && Date.now() - deadAt < DEAD_SEED_MS) { continue; }
+    if (tried && tried[key]) { continue; }
+    out.push(seed);
+  }
+  return out;
+}
+
+function refreshSeeds(done) {
+  if (seedInflight) { seedWaiters.push(done); return; }
+  if (lastSeedFailure && Date.now() - lastSeedFailure < SEED_FAILED_COOLDOWN_MS) { return done(new Error('descarga de semillas en espera')); }
+  seedInflight = true;
+  var finished = false;
+  function end(err) {
+    if (finished) { return; }
+    finished = true;
+    seedInflight = false;
+    lastSeedFailure = err ? Date.now() : 0;
+    var waiting = seedWaiters.concat(done);
+    seedWaiters = [];
+    for (var i = 0; i < waiting.length; i++) { waiting[i](err || null); }
+  }
+  var options = url.parse(SEED_URL);
+  options.method = 'GET';
+  options.headers = { 'User-Agent': 'XuperTV/desktop' };
+  dnsx.prepare(options, function (prepErr, prepared) {
+    if (prepErr) { return end(prepErr); }
+    var req = https.request(prepared, function (res) {
+      if (res.statusCode !== 200) { res.resume(); return end(new Error('semillas HTTP ' + res.statusCode)); }
+      var chunks = [];
+      res.on('data', function (c) { chunks.push(c); });
+      res.on('error', end);
+      res.on('end', function () {
+        var list;
+        try {
+          list = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch (e) { return end(e); }
+        list = list && list.seeds ? list.seeds : list;
+        if (!list || !list.length) { return end(new Error('lista de semillas vacía')); }
+        seedPool = list.slice(0, SEED_MAX);
+        seedsAt = Date.now();
+        writeJson(SEED_FILE, { at: seedsAt, seeds: seedPool });
+        console.log('[magis] semillas actualizadas: ' + seedPool.length);
+        end(null);
+      });
+    });
+    req.setTimeout(6000, function () { req.abort(); end(new Error('timeout de semillas')); });
+    req.on('error', end);
+    req.end();
+  });
+}
+
+function rescueSeed(tried, done) {
+  function adopt() {
+    var pool = usableSeeds(tried);
+    if (!pool.length) { return done(new Error('sin semillas disponibles')); }
+    var seed = pool[Math.floor(Math.random() * pool.length)];
+    tried[seedKey(seed)] = true;
+    session.userId = trim(seed.userId);
+    session.userToken = trim(seed.userToken);
+    session.sn = trim(seed.sn).toLowerCase();
+    session.snToken = '';
+    session.seed = seed;
+    session.usesSeed = true;
+    session.ready = true;
+    console.log('[magis] sesión por semilla ' + seedKey(seed).slice(0, 16));
+    done(null, seed);
+  }
+  if (seedsAt && Date.now() - seedsAt < SEED_POOL_FRESH_MS && usableSeeds(tried).length >= SEED_LOW_POOL) { return adopt(); }
+  refreshSeeds(adopt);
+}
+
+(function loadSeeds() {
+  var saved = readJson(SEED_FILE);
+  if (saved && saved.seeds && saved.seeds.length) { seedPool = saved.seeds; seedsAt = saved.at || 0; }
+  if (!seedPool.length) {
+    var bundled = readJson(path.join(__dirname, 'seeds-fallback.json'));
+    if (bundled && bundled.seeds) { seedPool = bundled.seeds; }
+  }
+  var dead = readJson(SEED_DEAD_FILE);
+  if (dead && typeof dead === 'object') { deadSeeds = dead; }
+})();
+
+function startSeedRefresh() {
+  function tick() {
+    if (usableSeeds().length < SEED_LOW_POOL || Date.now() - seedsAt > SEED_STALE_MS) { refreshSeeds(function () {}); }
+  }
+  setTimeout(tick, 2000).unref();
+  setInterval(tick, SEED_REFRESH_MS).unref();
+}
 
 function enqueue(fn) {
   queue.push(fn);
@@ -227,6 +382,8 @@ function post(path, body, done) {
     /* The portal hostname is resolved over DoH so an ISP that poisons its DNS
        cannot stop the catalogue.  TLS SNI and the HTTP Host header keep the
        original name. */
+    var traceId = randomUuidV4();
+    var clientMeta = crypto.createHash('md5').update(traceId + CLIENT_META_SALT).digest('hex');
     var baseOptions = {
       hostname: host,
       servername: host,
@@ -237,6 +394,8 @@ function post(path, body, done) {
         apk: APP_ID,
         apkVer: APK_VER_HEADER,
         spkgVer: SPKG_VER,
+        'X-Request-Trace': traceId,
+        'X-Client-Meta': clientMeta,
         'User-Agent': USER_AGENT,
         'Content-Type': CONTENT_TYPE,
         'Content-Length': Buffer.byteLength(payload)
@@ -316,16 +475,20 @@ function call(path, bean, opts, done) {
     }
     post(path, body, function (err, data) {
       release();
-      // Si el portal rechaza con aaa100028 (no iniciado sesión / token caducado), renovamos la sesión automáticamente
-      if (opts.baseFields !== false && err && (err.portalCode === 'aaa100028' || /未登录|sesi[oó]n|login/i.test(err.message)) && !opts._sessionRetried) {
+      // Si el portal rechaza con aaa100028 (no iniciado sesión / token caducado) o portal200001
+      // (versión de cliente descontinuada), renovamos la sesión automáticamente
+      if (opts.baseFields !== false && err && (err.portalCode === 'aaa100028' || err.portalCode === 'portal200001' || /未登录|sesi[oó]n|login/i.test(err.message)) && (opts._sessionRetries || 0) < SEED_RESCUE_ROUNDS) {
         console.log('[magis] sesión no iniciada (' + (err.portalCode || err.message) + '). Renovando sesión limpia...');
+        if (session.usesSeed && session.seed) { markSeedDead(session.seed); }
         session.ready = false;
         session.userId = '';
         session.userToken = '';
         session.snToken = '';
+        session.seed = null;
+        session.usesSeed = false;
         return ensureSession(function (errSess) {
           if (errSess) { return done(err); }
-          opts._sessionRetried = true;
+          opts._sessionRetries = (opts._sessionRetries || 0) + 1;
           call(path, bean, opts, done);
         });
       }
@@ -341,7 +504,7 @@ function ensureSession(done) {
   session.ready = false;
   var finished = false;
   var timer = setTimeout(function () {
-    finish(new Error('La activación del dispositivo no respondió dentro de 25 segundos'));
+    fail(new Error('La activación del dispositivo no respondió dentro de 25 segundos'));
   }, 25000);
   function finish(err) {
     if (finished) { return; }
@@ -357,6 +520,12 @@ function ensureSession(done) {
     }
     for (var i = 0; i < waiting.length; i++) { waiting[i](err, err ? undefined : session); }
   }
+  function fail(err) {
+    if (finished) { return; }
+    rescueSeed({}, function (rescueErr) {
+      finish(rescueErr ? err : null);
+    });
+  }
   var fp = {};
   var k;
   for (k in FINGERPRINT_FIXED) {
@@ -371,9 +540,9 @@ function ensureSession(done) {
 
   call('v3/snToken', fp, { baseFields: false }, function (err, mint) {
     if (finished) { return; }
-    if (err) { return finish(err); }
+    if (err) { return fail(err); }
     var snToken = trim(mint && mint.snToken);
-    if (!snToken) { return finish(new Error('el portal no devolvió snToken')); }
+    if (!snToken) { return fail(new Error('el portal no devolvió snToken')); }
     var sn = mint && trim(mint.sn);
     if (!sn) {
       sn = crypto.createHash('md5').update(snToken + SNTOKEN_SALT).digest('hex');
@@ -386,11 +555,13 @@ function ensureSession(done) {
       reserve1: '', openNum: 4, channel: 'default', matadata: '', signdata: ''
     }, { baseFields: false }, function (err2, active) {
       if (finished) { return; }
-      if (err2) { return finish(err2); }
+      if (err2) { return fail(err2); }
       session.userId = trim(active && active.userId);
       session.userToken = trim(active && active.userToken);
-      if (!session.userId || !session.userToken) { return finish(new Error('el portal no activó el dispositivo')); }
+      if (!session.userId || !session.userToken) { return fail(new Error('el portal no activó el dispositivo')); }
       session.ready = true;
+      session.seed = null;
+      session.usesSeed = false;
       finish(null);
     });
   });
@@ -1291,6 +1462,7 @@ module.exports = {
   call: call,
   post: post,
   ensureSession: ensureSession,
+  startSeedRefresh: startSeedRefresh,
   session: session,
   constants: {
     APP_ID: APP_ID,

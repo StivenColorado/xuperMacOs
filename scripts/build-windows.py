@@ -24,8 +24,11 @@ def download(name, url, expected, existing=None):
         with urllib.request.urlopen(url, timeout=180) as src, dest.open("wb") as dst:
             shutil.copyfileobj(src, dst)
         candidate = dest
+    hasher = hashlib.sha256()
     with candidate.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            hasher.update(chunk)
+    digest = hasher.hexdigest()
     if digest != expected:
         raise RuntimeError("SHA-256 mismatch: " + name)
     return candidate
@@ -72,11 +75,17 @@ for file in [target / "Xuper Desktop.exe", application / "bin" / "ffmpeg.exe"]:
         if stream.read(4) != b"PE\0\0" or struct.unpack("<H", stream.read(2))[0] != 0x8664:
             raise RuntimeError("Not a Windows x64 executable: " + str(file))
 
+def sha256_file(path):
+    hasher = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
 manifest = {}
 for file in sorted(target.rglob("*")):
     if file.is_file():
-        with file.open("rb") as stream:
-            manifest[file.relative_to(target).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
+        manifest[file.relative_to(target).as_posix()] = sha256_file(file)
 (target / "MANIFEST-SHA256.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8")
 output = DIST / (NAME + ".zip")
 with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
