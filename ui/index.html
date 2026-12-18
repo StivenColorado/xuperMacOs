@@ -217,6 +217,24 @@
       <div class="dialog-playsettings-box">
         <div class="dps-header">Ajustes de reproducción</div>
         <div class="dps-body scrollable">
+          <!-- Volumen Row -->
+          <div class="dps-row" id="dps-row-volume">
+            <div class="dps-label">Volumen</div>
+            <div class="dps-options" id="dps-volume-options">
+              <button class="dps-btn focusable" data-volume="25">25%</button>
+              <button class="dps-btn focusable" data-volume="50">50%</button>
+              <button class="dps-btn focusable" data-volume="75">75%</button>
+              <button class="dps-btn focusable is-selected" data-volume="100">100%</button>
+            </div>
+          </div>
+          <!-- Silenciar Switch -->
+          <div class="dps-row" id="dps-row-mute">
+            <div class="dps-label">Silenciar</div>
+            <div class="dps-switch focusable" id="dps-mute-switch">
+              <span class="dps-switch-dot"></span>
+              <span class="dps-switch-text">OFF</span>
+            </div>
+          </div>
           <!-- Audio Row -->
           <div class="dps-row" id="dps-row-audio">
             <div class="dps-label">Audio</div>

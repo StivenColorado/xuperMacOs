@@ -1008,7 +1008,9 @@ function portalServiceCall(method, params, done, customTimeout) {
       style: 0,
       subtitle: true,
       glass: 0,
-      startTab: 0
+      startTab: 0,
+      volume: 100,
+      muted: false
     },
     crOn: false,
     favs: {}
@@ -4930,6 +4932,8 @@ function portalServiceCall(method, params, done, customTimeout) {
   var peTitle = null, peSub = null, peSeasons = null, peSeasonsCol = null,
       peEpisodes = null, peSeasonLabel = null;
 
+  var dpsVolumeOptions = null;
+  var dpsMuteSwitch = null;
   var dpsAudioOptions = null;
   var dpsSubSwitch = null;
   var dpsRowLang = null;
@@ -6045,6 +6049,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     var item = fromItem || playSettingsItem();
     if (state.screen === 'detail') { item = state.detail || item; }
 
+    renderDialogVolume();
     renderDialogAudio();
     renderDialogSubtitle();
     applySubtitleStyles();
@@ -6074,6 +6079,32 @@ function portalServiceCall(method, params, done, customTimeout) {
       setFocus(playerStage);
     }
     dialogReturnFocus = null;
+  }
+
+  function renderDialogVolume() {
+    if (dpsVolumeOptions) {
+      var vBtns = dpsVolumeOptions.querySelectorAll('.dps-btn');
+      for (var vi = 0; vi < vBtns.length; vi++) {
+        var lvl = parseInt(vBtns[vi].getAttribute('data-volume'), 10) || 0;
+        vBtns[vi].classList.toggle('is-selected', lvl === (state.playback.volume || 100));
+      }
+    }
+    if (dpsMuteSwitch) {
+      dpsMuteSwitch.classList.toggle('is-on', !!state.playback.muted);
+      var dot = dpsMuteSwitch.querySelector('.dps-switch-text');
+      if (dot) { dot.textContent = state.playback.muted ? 'ON' : 'OFF'; }
+    }
+  }
+
+  /* El valor en disco (0-100, preferencia del usuario) se traduce al 0-1 que
+     entiende <video>, y se vuelve a aplicar cada vez que arranca un stream
+     nuevo: el elemento <video> no conserva el volumen entre reproducciones. */
+  function applyPlayerVolume() {
+    if (!playerVideo) { return; }
+    try {
+      playerVideo.volume = Math.max(0, Math.min(100, state.playback.volume || 100)) / 100;
+      playerVideo.muted = !!state.playback.muted;
+    } catch (eVol) { /* ignore */ }
   }
 
   function renderDialogAudio() {
@@ -6387,6 +6418,8 @@ function portalServiceCall(method, params, done, customTimeout) {
 
     /* Modal Dialog elements */
     dialogPlaySettings = $('dialog-playsettings');
+    dpsVolumeOptions = $('dps-volume-options');
+    dpsMuteSwitch = $('dps-mute-switch');
     dpsAudioOptions = $('dps-audio-options');
     dpsSubSwitch = $('dps-sub-switch');
     dpsRowLang = $('dps-row-lang');
@@ -6397,6 +6430,29 @@ function portalServiceCall(method, params, done, customTimeout) {
     dpsStyleOptions = $('dps-style-options');
     dpsBtnExit = $('dps-btn-exit');
     playerSubtitles = $('player-subtitles');
+
+    if (dpsVolumeOptions) {
+      var vBtns = dpsVolumeOptions.querySelectorAll('.dps-btn');
+      for (var vi = 0; vi < vBtns.length; vi++) {
+        (function (btn) {
+          btn._activate = function () {
+            state.playback.volume = parseInt(btn.getAttribute('data-volume'), 10) || 100;
+            state.playback.muted = false;
+            saveGlobalPlayback();
+            applyPlayerVolume();
+            renderDialogVolume();
+          };
+        })(vBtns[vi]);
+      }
+    }
+    if (dpsMuteSwitch) {
+      dpsMuteSwitch._activate = function () {
+        state.playback.muted = !state.playback.muted;
+        saveGlobalPlayback();
+        applyPlayerVolume();
+        renderDialogVolume();
+      };
+    }
 
     if (dpsSubSwitch) {
       dpsSubSwitch._activate = function () {
@@ -7153,6 +7209,7 @@ function portalServiceCall(method, params, done, customTimeout) {
     playOptions = playOptions || {};
     var useNativeHlsFallback = !!playOptions.nativeHls;
     stopPlayerVideo({ internal: true });
+    applyPlayerVolume();
     var attemptSeq = ++vodAttemptSeq;
     vodStarted = false;
     if (state.playerMode === 'vod' && !playOptions.remainPaused) {
@@ -8749,13 +8806,22 @@ function portalServiceCall(method, params, done, customTimeout) {
       settings: SVG('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
       episodes: SVG('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/>'),
       fullscreen: SVG('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
-      exitFullscreen: SVG('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>')
+      exitFullscreen: SVG('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'),
+      volume: SVG('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.3a8 8 0 0 1 0 11.4"/>'),
+      volumeOff: SVG('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>')
     };
     var defs = [
       { id: 'vod-back', icon: 'back', label: 'Volver', run: desktopBack },
       { id: 'vod-rewind', icon: 'rewind', label: '−10 s', name: 'Retroceder 10 segundos', run: function () { playerSeek(-10); } },
       { id: 'vod-toggle', icon: 'pause', label: 'Pausa', name: 'Pausar o reanudar', run: togglePlayerPlayPause },
       { id: 'vod-forward', icon: 'forward', label: '+10 s', name: 'Adelantar 10 segundos', run: function () { playerSeek(10); } },
+      { id: 'vod-mute', icon: 'volume', label: 'Silenciar', name: 'Silenciar o activar sonido', run: function () {
+        state.playback.muted = !state.playback.muted;
+        saveGlobalPlayback();
+        applyPlayerVolume();
+        updateButtons();
+        renderDialogVolume();
+      } },
       { id: 'vod-settings', icon: 'settings', label: 'Ajustes', run: openPlaySettingView },
       { id: 'vod-episodes', icon: 'episodes', label: 'Episodios', run: openEpisodeBrowser },
       { id: 'vod-fullscreen', icon: 'fullscreen', label: 'Pantalla completa', run: function () { window.desktop.fullscreen(); } }
@@ -8784,10 +8850,17 @@ function portalServiceCall(method, params, done, customTimeout) {
       var canSkip = state.playerMode === 'vod' && !!(playerVideo.currentSrc || playerVideo.getAttribute('src'));
       $('vod-forward').disabled = !canSkip;
       $('vod-rewind').disabled = !canSkip;
+      var muteBtn = $('vod-mute');
+      muteBtn.innerHTML = state.playback.muted ? ICON.volumeOff : ICON.volume;
+      var muteLabel = state.playback.muted ? 'Activar sonido' : 'Silenciar';
+      muteBtn.title = muteLabel;
+      muteBtn.setAttribute('aria-label', muteLabel);
     }
+    updateButtons();
     window.addEventListener('resize', updateButtons);
     playerVideo.addEventListener('play', updateButtons);
     playerVideo.addEventListener('pause', updateButtons);
+    playerVideo.addEventListener('volumechange', updateButtons);
     playerVideo.addEventListener('loadedmetadata', updateButtons);
     playerVideo.addEventListener('durationchange', updateButtons);
     document.addEventListener('xuper:duration', updateButtons);
